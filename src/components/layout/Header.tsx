@@ -434,7 +434,7 @@ export function Header() {
   const processingLockRef = useRef(false);
 
   const [systemLogoUrl, setSystemLogoUrl] = useState(
-    'https://i.ibb.co/tphX7kd4/ce2e43f3-9d48-4d71-86a6-dd1ac3d77c49.png'
+    'https://i.ibb.co/KpKL2rSC/864a542d-a47f-48b2-8481-68f39c87138b.png'
   );
   const [systemNameKm, setSystemNameKm] = useState('មណ្ឌលនិស្សិត BIPA');
   const [systemNameEn, setSystemNameEn] = useState('BIPA Residence');
@@ -1275,13 +1275,17 @@ export function Header() {
       {!isDashboardOverlay && (
         <>
           <header
-            className="fixed top-0 left-0 right-0 w-full bg-[#091224] text-white shadow-md border-0 m-0"
+            className="fixed top-0 left-0 right-0 w-full bg-[#091224]/95 backdrop-blur-md text-white shadow-[0_4px_20px_rgba(4,12,29,0.45)] border-b border-slate-800/80 m-0 pt-[env(safe-area-inset-top)] transition-colors"
             style={{ zIndex: 110 }}
           >
-            <div className="w-full max-w-7xl mx-auto px-3.5 sm:px-6">
-              <div className="flex items-center justify-between h-14 sm:h-16">
-                <button onClick={() => navigate('/')} className="flex items-center gap-2.5 min-w-0">
-                  <div className="flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden shrink-0 bg-white shadow-xs">
+            <div className="w-full max-w-7xl mx-auto px-3 sm:px-6">
+              <div className="flex items-center justify-between gap-2 h-14 sm:h-16">
+                <button
+                  type="button"
+                  onClick={() => navigate('/')}
+                  className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 text-left group"
+                >
+                  <div className="flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden shrink-0 bg-white ring-2 ring-blue-500/35 shadow-xs">
                     {systemLogoUrl ? (
                       <img src={systemLogoUrl} alt="Logo" className="w-full h-full object-contain p-0.5" />
                     ) : (
@@ -1291,13 +1295,13 @@ export function Header() {
                     )}
                   </div>
                   <div className="text-left flex flex-col justify-center min-w-0">
-                    <div className="font-moul-kh text-xs sm:text-base leading-tight tracking-wide text-white truncate">
+                    <div className="font-moul-kh text-[11px] sm:text-sm md:text-base leading-snug tracking-wide text-white truncate">
                       {lang === 'km' ? systemNameKm || 'មណ្ឌលនិស្សិត BIPA' : systemNameEn || 'BIPA Residence'}
                     </div>
                   </div>
                 </button>
 
-                <div className="hidden md:flex items-center bg-[#1e293b] rounded-full px-2 py-1 shadow-inner border border-slate-700/50">
+                <div className="hidden md:flex items-center bg-[#1e293b]/90 rounded-full px-2 py-1 shadow-inner border border-slate-700/60">
                   {mainNavItems.map((item) => (
                     <button
                       key={item.path}
@@ -1344,13 +1348,14 @@ export function Header() {
                   </DropdownMenu>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <div className="flex items-center md:mr-2 md:border-r border-slate-700 md:pr-4">
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                  <div className="flex items-center md:mr-2 md:border-r border-slate-700/80 md:pr-4">
                     <Button
                       onClick={() => setShowScanner(true)}
-                      className="bg-[#3b82f6] hover:bg-[#2563eb] text-white rounded-xl shadow-[0_0_15px_rgba(59,130,246,0.4)] w-9 h-9 sm:w-10 sm:h-10 border-0 p-0 flex items-center justify-center transition-transform active:scale-95"
+                      aria-label="Scan QR"
+                      className="bg-gradient-to-br from-[#3b82f6] to-[#2563eb] hover:from-[#2563eb] hover:to-[#1d4ed8] text-white rounded-xl shadow-[0_2px_12px_rgba(37,99,235,0.45)] border border-blue-400/25 w-9 h-9 sm:w-10 sm:h-10 p-0 flex items-center justify-center transition-transform active:scale-95 shrink-0"
                     >
-                      <QrCode className="h-5 w-5" />
+                      <QrCode className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
                     </Button>
                   </div>
 
@@ -1454,87 +1459,97 @@ export function Header() {
               </div>
             </div>
           </header>
-          <div className="h-14 sm:h-16 w-full shrink-0 pointer-events-none" />
+          <div className="w-full shrink-0 pointer-events-none h-[calc(3.5rem+env(safe-area-inset-top))] sm:h-[calc(4rem+env(safe-area-inset-top))]" />
         </>
       )}
 
-      <div
-        className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/95 dark:bg-[#091224]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-around h-[60px] pb-safe px-1 shadow-[0_-8px_20px_rgba(0,0,0,0.06)] font-khmer"
+      <nav
+        className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-[#091224]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/90 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] px-2 shadow-[0_-6px_20px_rgba(0,0,0,0.12)] font-khmer"
         style={{ zIndex: 110 }}
       >
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className={cn(
-            'flex flex-col items-center justify-center w-full gap-0.5 transition-colors',
-            isActive('/') ? 'text-[#3b82f6]' : 'text-slate-500 dark:text-slate-400'
-          )}
-        >
-          <Home className="h-[19px] w-[19px]" />
-          <span className="text-[10px]">{lang === 'km' ? 'ផ្ទះ' : 'Home'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigate('/attendance')}
-          className={cn(
-            'flex flex-col items-center justify-center w-full gap-0.5 transition-colors',
-            isActive('/attendance') ? 'text-[#3b82f6]' : 'text-slate-500 dark:text-slate-400'
-          )}
-        >
-          <UserCheck className="h-[19px] w-[19px]" />
-          <span className="text-[10px]">{lang === 'km' ? 'វត្តមាន' : 'Attendance'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigate('/dashboard')}
-          className="flex flex-col items-center justify-center shrink-0 -mt-6 mx-1"
-        >
-          <div
+        <div className="grid grid-cols-5 items-end gap-0.5 max-w-md mx-auto">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
             className={cn(
-              'text-white h-[48px] w-[48px] flex items-center justify-center rounded-full shadow-lg border-[3.5px] border-white dark:border-[#091224] transition-all active:scale-95',
-              isDashboardOverlay
-                ? 'bg-[#3b82f6] shadow-[0_0_16px_rgba(59,130,246,0.5)]'
-                : 'bg-[#1e293b]'
+              'flex flex-col items-center justify-center py-0.5 px-0.5 min-w-0 transition-colors',
+              isActive('/') ? 'text-[#3b82f6] font-bold' : 'text-slate-500 dark:text-slate-400'
             )}
           >
-            <LayoutDashboard className="h-5 w-5" />
-          </div>
-          <span
+            <Home className="h-[18px] w-[18px] shrink-0" />
+            <span className="mt-0.5 text-[10px] leading-tight truncate w-full text-center">
+              {lang === 'km' ? 'ផ្ទះ' : 'Home'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/attendance')}
             className={cn(
-              'text-[10px] mt-0.5',
-              isDashboardOverlay ? 'text-[#3b82f6] font-bold' : 'text-slate-600 dark:text-slate-300'
+              'flex flex-col items-center justify-center py-0.5 px-0.5 min-w-0 transition-colors',
+              isActive('/attendance') ? 'text-[#3b82f6] font-bold' : 'text-slate-500 dark:text-slate-400'
             )}
           >
-            {lang === 'km' ? 'គ្រប់គ្រង' : 'Dashboard'}
-          </span>
-        </button>
+            <UserCheck className="h-[18px] w-[18px] shrink-0" />
+            <span className="mt-0.5 text-[10px] leading-tight truncate w-full text-center">
+              {lang === 'km' ? 'វត្តមាន' : 'Attendance'}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => navigate('/leave')}
-          className={cn(
-            'flex flex-col items-center justify-center w-full gap-0.5 transition-colors',
-            isActive('/leave') ? 'text-[#3b82f6]' : 'text-slate-500 dark:text-slate-400'
-          )}
-        >
-          <FileText className="h-[19px] w-[19px]" />
-          <span className="text-[10px]">{lang === 'km' ? 'សុំច្បាប់' : 'Leave'}</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => navigate('/dashboard')}
+            className="flex flex-col items-center justify-end min-w-0 px-0.5 -mt-5"
+          >
+            <div
+              className={cn(
+                'text-white h-[46px] w-[46px] flex items-center justify-center rounded-full shadow-lg border-[3px] border-white dark:border-[#091224] transition-all active:scale-95 shrink-0',
+                isDashboardOverlay
+                  ? 'bg-[#3b82f6] shadow-[0_0_16px_rgba(59,130,246,0.5)]'
+                  : 'bg-[#1e293b]'
+              )}
+            >
+              <LayoutDashboard className="h-5 w-5" />
+            </div>
+            <span
+              className={cn(
+                'mt-0.5 text-[10px] leading-tight truncate w-full text-center',
+                isDashboardOverlay ? 'text-[#3b82f6] font-bold' : 'text-slate-600 dark:text-slate-300'
+              )}
+            >
+              {lang === 'km' ? 'គ្រប់គ្រង' : 'Dashboard'}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => navigate('/about')}
-          className={cn(
-            'flex flex-col items-center justify-center w-full gap-0.5 transition-colors',
-            isActive('/about') ? 'text-[#3b82f6]' : 'text-slate-500 dark:text-slate-400'
-          )}
-        >
-          <Info className="h-[19px] w-[19px]" />
-          <span className="text-[10px]">{lang === 'km' ? 'អំពីយើង' : 'About'}</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => navigate('/leave')}
+            className={cn(
+              'flex flex-col items-center justify-center py-0.5 px-0.5 min-w-0 transition-colors',
+              isActive('/leave') ? 'text-[#3b82f6] font-bold' : 'text-slate-500 dark:text-slate-400'
+            )}
+          >
+            <FileText className="h-[18px] w-[18px] shrink-0" />
+            <span className="mt-0.5 text-[10px] leading-tight truncate w-full text-center">
+              {lang === 'km' ? 'សុំច្បាប់' : 'Leave'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/about')}
+            className={cn(
+              'flex flex-col items-center justify-center py-0.5 px-0.5 min-w-0 transition-colors',
+              isActive('/about') ? 'text-[#3b82f6] font-bold' : 'text-slate-500 dark:text-slate-400'
+            )}
+          >
+            <Info className="h-[18px] w-[18px] shrink-0" />
+            <span className="mt-0.5 text-[10px] leading-tight truncate w-full text-center">
+              {lang === 'km' ? 'អំពីយើង' : 'About'}
+            </span>
+          </button>
+        </div>
+      </nav>
 
       {isDashboardOverlay && (
         <div

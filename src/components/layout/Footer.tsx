@@ -4,7 +4,7 @@ import { Mail, Phone, MapPin } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export function Footer() {
-  const [sysLogo, setSysLogo] = useState("https://i.ibb.co/tphX7kd4/ce2e43f3-9d48-4d71-86a6-dd1ac3d77c49.png");
+  const [sysLogo, setSysLogo] = useState("https://i.ibb.co/KpKL2rSC/864a542d-a47f-48b2-8481-68f39c87138b.png");
   const [sysNameKm, setSysNameKm] = useState("មណ្ឌលនិស្សិត BIPA");
   const [sysNameEn, setSysNameEn] = useState("BIPA");
 
