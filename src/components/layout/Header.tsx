@@ -42,6 +42,7 @@ import {
   DollarSign,
   Package,
   CalendarClock,
+  Palette,
   RefreshCw
 } from 'lucide-react';
 import { initialStudents, BipaStudent } from '@/pages/admin/StudentListPage';
@@ -71,6 +72,11 @@ import {
 } from '@/components/security/StudentSecuritySystem';
 import { cn } from '@/lib/utils';
 import { CenterExpenseAdminDashboard } from '@/components/expense/CenterExpenseSystem';
+import {
+  BipaThemeAndFestivalRuntime,
+  ThemeAndFestivalAdminPanel,
+  openBipaThemePicker
+} from '@/components/theme/PersonalizationSystem';
 
 const ATT_STORAGE_KEY = 'bipa_attendance_sync_v4';
 
@@ -424,12 +430,25 @@ export function Header() {
   const navigate = useNavigate();
   const location = useLocation();
 
+  const isLight = theme === 'light';
+
   const [showScanner, setShowScanner] = useState(false);
   const [showAdminSecurityModal, setShowAdminSecurityModal] = useState(false);
   const [scanStage, setScanStage] = useState<'scanning' | 'processing' | 'success' | 'error'>(
     'scanning'
   );
   const [scanOverlayLabel, setScanOverlayLabel] = useState('');
+
+  // Scroll state: hides full-width header background bar while Logo+Name and QR button float purely
+  const [isHeaderScrolled, setIsHeaderScrolled] = useState(false);
+
+  // Mobile Pull-to-Refresh state (Clean Icon Only - ZERO Text)
+  const [pullDistance, setPullDistance] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const pullStartYRef = useRef<number | null>(null);
+  const pullStartXRef = useRef<number | null>(null);
+  const pullScrollTargetRef = useRef<HTMLElement | Window | null>(null);
+  const pullDistanceRef = useRef(0);
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const processingLockRef = useRef(false);
@@ -440,42 +459,6 @@ export function Header() {
   const [systemNameKm, setSystemNameKm] = useState('មណ្ឌលនិស្សិត BIPA');
   const [systemNameEn, setSystemNameEn] = useState('BIPA Residence');
 
-  const [isScrolled, setIsScrolled] = useState(false);
-  const [pullDistance, setPullDistance] = useState(0);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const pullStartYRef = useRef<number | null>(null);
-  const pullStartXRef = useRef<number | null>(null);
-  const pullActiveRef = useRef(false);
-  const pullDistanceRef = useRef(0);
-
-  useEffect(() => {
-    const checkScrollState = (e?: Event) => {
-      const target = e?.target as HTMLElement | null;
-      const targetScrollTop =
-        target && typeof target.scrollTop === 'number' && target.classList?.contains('bipa-single-overlay-box')
-          ? target.scrollTop
-          : 0;
-      const activeOverlay = document.getElementById('bipa-active-single-view');
-      const dashOverlay = document.getElementById('bipa-dashboard-scroll-container');
-      const desktopMain = document.querySelector('main') as HTMLElement | null;
-
-      const currentScroll = Math.max(
-        window.scrollY || 0,
-        document.documentElement.scrollTop || 0,
-        document.body.scrollTop || 0,
-        targetScrollTop,
-        activeOverlay?.scrollTop || 0,
-        dashOverlay?.scrollTop || 0,
-        desktopMain?.scrollTop || 0
-      );
-      setIsScrolled(currentScroll > 14);
-    };
-
-    checkScrollState();
-    window.addEventListener('scroll', checkScrollState, { passive: true, capture: true });
-    return () => window.removeEventListener('scroll', checkScrollState, { capture: true } as any);
-  }, [location.pathname, location.search]);
-
   useEffect(() => {
     let metaTheme = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
     if (!metaTheme) {
@@ -483,8 +466,8 @@ export function Header() {
       metaTheme.name = 'theme-color';
       document.head.appendChild(metaTheme);
     }
-    metaTheme.content = '#091224';
-  }, []);
+    metaTheme.content = isLight ? '#ffffff' : '#091224';
+  }, [isLight]);
 
   useEffect(() => {
     const openScannerHandler = () => setShowScanner(true);
@@ -510,7 +493,6 @@ export function Header() {
     };
 
     fetchSettings();
-
     window.addEventListener('system-settings-updated', fetchSettings);
     return () => window.removeEventListener('system-settings-updated', fetchSettings);
   }, []);
@@ -534,6 +516,148 @@ export function Header() {
       return;
     }
   }, [location.pathname, navigate]);
+
+  // Listen to window & overlay scroll for dynamic scroll-reactive Header
+  useEffect(() => {
+    setIsHeaderScrolled(false);
+
+    const handleScroll = (e?: Event) => {
+      const target = e?.target as HTMLElement | Document | undefined;
+      let y = window.scrollY || document.documentElement.scrollTop || 0;
+      if (target && target instanceof HTMLElement) {
+        if (
+          target.classList.contains('bipa-single-overlay-box') ||
+          target.classList.contains('fixed') ||
+          target.id === 'bipa-dashboard-scroll-container'
+        ) {
+          y = target.scrollTop;
+        }
+      }
+      setIsHeaderScrolled(y > 16);
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    document.addEventListener('scroll', handleScroll, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      document.removeEventListener('scroll', handleScroll, { capture: true });
+    };
+  }, [location.pathname, location.search]);
+
+  // Mobile Pull-to-Refresh everywhere (Zero Text, Clean Glass Icon Only)
+  useEffect(() => {
+    const TRIGGER_THRESHOLD = 68;
+    const MAX_PULL = 92;
+
+    const findScrollHost = (startEl: EventTarget | null): HTMLElement | Window => {
+      let node = startEl instanceof HTMLElement ? startEl : null;
+      while (node && node !== document.body && node !== document.documentElement) {
+        const style = window.getComputedStyle(node);
+        const overflowY = style.overflowY;
+        if (
+          (overflowY === 'auto' || overflowY === 'scroll') &&
+          node.scrollHeight > node.clientHeight + 4
+        ) {
+          return node;
+        }
+        node = node.parentElement;
+      }
+      return window;
+    };
+
+    const getScrollTop = (host: HTMLElement | Window | null): number => {
+      if (!host || host === window) {
+        return window.scrollY || document.documentElement.scrollTop || 0;
+      }
+      return (host as HTMLElement).scrollTop || 0;
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (showScanner || isRefreshing || e.touches.length !== 1) return;
+      if (document.documentElement.getAttribute('data-bipa-splash-open') === 'true') return;
+
+      const targetEl = e.target as HTMLElement | null;
+      if (
+        targetEl?.closest('[role="dialog"]') ||
+        targetEl?.closest('input, textarea, select, [data-bipa-no-ptr="true"]')
+      ) {
+        return;
+      }
+
+      const host = findScrollHost(e.target);
+      if (getScrollTop(host) > 2) return;
+
+      pullScrollTargetRef.current = host;
+      pullStartYRef.current = e.touches[0].clientY;
+      pullStartXRef.current = e.touches[0].clientX;
+      pullDistanceRef.current = 0;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (pullStartYRef.current === null || pullStartXRef.current === null || isRefreshing) return;
+      if (e.touches.length !== 1) return;
+
+      const currentY = e.touches[0].clientY;
+      const currentX = e.touches[0].clientX;
+      const dy = currentY - pullStartYRef.current;
+      const dx = Math.abs(currentX - pullStartXRef.current);
+
+      if (dy <= 0 || dx > dy * 0.85 || getScrollTop(pullScrollTargetRef.current) > 2) {
+        if (pullDistanceRef.current > 0) {
+          pullDistanceRef.current = 0;
+          setPullDistance(0);
+        }
+        if (dy < -8) {
+          pullStartYRef.current = null;
+          pullStartXRef.current = null;
+        }
+        return;
+      }
+
+      if (dy > 14) {
+        const damped = Math.min(MAX_PULL, (dy - 14) * 0.52);
+        pullDistanceRef.current = damped;
+        setPullDistance(damped);
+      }
+    };
+
+    const onTouchEnd = () => {
+      if (pullStartYRef.current === null) return;
+      const dist = pullDistanceRef.current;
+      pullStartYRef.current = null;
+      pullStartXRef.current = null;
+      pullScrollTargetRef.current = null;
+
+      if (dist >= TRIGGER_THRESHOLD && !isRefreshing) {
+        pullDistanceRef.current = 0;
+        setPullDistance(0);
+        setIsRefreshing(true);
+        if (navigator.vibrate) {
+          try {
+            navigator.vibrate(18);
+          } catch {}
+        }
+        window.setTimeout(() => {
+          window.location.reload();
+        }, 420);
+      } else {
+        pullDistanceRef.current = 0;
+        setPullDistance(0);
+      }
+    };
+
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [showScanner, isRefreshing]);
 
   useEffect(() => {
     const cleanUpButtonsAndDuplicates = () => {
@@ -674,6 +798,12 @@ export function Header() {
             validSampleCard?.className ||
             'flex flex-col items-center justify-center gap-2 p-3 rounded-2xl bg-white dark:bg-[#162033]/90 hover:bg-slate-50 dark:hover:bg-slate-800/80 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-white shadow-md transition-all active:scale-95';
 
+          const hasThemeCardAlready = Array.from(quickIconGrid.children).some((el) => {
+            if ((el as HTMLElement).id === 'bipa-grid-themes') return false;
+            const txt = (el.textContent || '').trim();
+            return txt.includes('រូបរាង') || txt.includes('បុណ្យទាន') || txt.includes('Themes');
+          });
+
           const extraGridItems = [
             {
               id: 'bipa-grid-expenses',
@@ -691,6 +821,18 @@ export function Header() {
               svg: `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18v3c0 .6.4 1 1 1h4v-3h3v-3h2l1.4-1.4a6.5 6.5 0 1 0-4-4Z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></svg>`,
               onClick: () => navigate('/admin?page=user-passwords')
             },
+            ...(!hasThemeCardAlready
+              ? [
+                  {
+                    id: 'bipa-grid-themes',
+                    label: isKhLang ? 'រូបរាង & បុណ្យទាន' : 'Themes & Splash',
+                    iconBoxClass:
+                      'w-10 h-10 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/30 flex items-center justify-center text-fuchsia-500 dark:text-fuchsia-400',
+                    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>`,
+                    onClick: () => navigate('/admin?page=themes')
+                  }
+                ]
+              : []),
             {
               id: 'bipa-grid-announce',
               label: isKhLang ? 'សេចក្តីប្រកាស' : 'Announcements',
@@ -766,6 +908,11 @@ export function Header() {
     location.pathname.startsWith('/admin/residences') ||
     location.pathname.startsWith('/admin/settings');
 
+  const isThemesOverlay =
+    isAdmin &&
+    (location.pathname.startsWith('/admin/themes') ||
+      location.search.includes('page=themes'));
+
   const isExpensesOverlay =
     isAdmin &&
     (location.pathname.startsWith('/admin/expenses') ||
@@ -774,12 +921,14 @@ export function Header() {
   const isDashboardOverlay =
     !isSidebarSpecialOverlayActive &&
     !isExpensesOverlay &&
+    !isThemesOverlay &&
     (location.pathname === '/dashboard' || location.pathname === '/profile') &&
     !location.search.includes('view=');
 
   const isDutiesOverlay =
     !isSidebarSpecialOverlayActive &&
     !isExpensesOverlay &&
+    !isThemesOverlay &&
     (location.pathname.startsWith('/admin/duties') ||
       location.pathname.startsWith('/dashboard/duties') ||
       location.pathname === '/duties' ||
@@ -788,6 +937,7 @@ export function Header() {
   const isPaymentsOverlay =
     !isSidebarSpecialOverlayActive &&
     !isExpensesOverlay &&
+    !isThemesOverlay &&
     (location.pathname.startsWith('/admin/payments') ||
       location.pathname.startsWith('/dashboard/payments') ||
       location.pathname === '/payments' ||
@@ -796,6 +946,7 @@ export function Header() {
   const isRiceOverlay =
     !isSidebarSpecialOverlayActive &&
     !isExpensesOverlay &&
+    !isThemesOverlay &&
     (location.pathname.startsWith('/admin/assets') ||
       location.pathname.startsWith('/dashboard/assets') ||
       location.pathname === '/assets' ||
@@ -805,6 +956,7 @@ export function Header() {
   const isLeaveOverlay =
     !isSidebarSpecialOverlayActive &&
     !isExpensesOverlay &&
+    !isThemesOverlay &&
     (location.pathname === '/leave' ||
       location.pathname.startsWith('/dashboard/leave') ||
       location.pathname.startsWith('/admin/leave-requests') ||
@@ -817,6 +969,7 @@ export function Header() {
     isRiceOverlay ||
     isLeaveOverlay ||
     isExpensesOverlay ||
+    isThemesOverlay ||
     isSidebarSpecialOverlayActive;
 
   useEffect(() => {
@@ -829,148 +982,6 @@ export function Header() {
       document.body.style.overflow = '';
     };
   }, [showScanner]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    if (!isTouchDevice) return;
-
-    const canStartPullAtTarget = (target: EventTarget | null) => {
-      if (
-        (window.scrollY ||
-          document.documentElement.scrollTop ||
-          document.body.scrollTop ||
-          0) > 2
-      ) {
-        return false;
-      }
-
-      const overlayEls = Array.from(
-        document.querySelectorAll(
-          '.bipa-single-overlay-box, #bipa-active-single-view, #bipa-dashboard-scroll-container'
-        )
-      ) as HTMLElement[];
-      for (const ov of overlayEls) {
-        if (ov.scrollTop > 2) return false;
-      }
-
-      let el = target as HTMLElement | null;
-      while (el && el !== document.body && el !== document.documentElement) {
-        if (el.getAttribute('role') === 'dialog') {
-          return false;
-        }
-        const style = window.getComputedStyle(el);
-        const z = parseInt(style.zIndex || '0', 10);
-        if (!isNaN(z) && z >= 150 && style.position === 'fixed') {
-          return false;
-        }
-        const oy = style.overflowY;
-        if (
-          (oy === 'auto' || oy === 'scroll') &&
-          el.scrollHeight > el.clientHeight + 2 &&
-          el.scrollTop > 2
-        ) {
-          return false;
-        }
-        el = el.parentElement;
-      }
-      return true;
-    };
-
-    const onTouchStart = (e: TouchEvent) => {
-      if (showScanner || showAdminSecurityModal || isRefreshing) return;
-      if (e.touches.length !== 1) return;
-      if (!canStartPullAtTarget(e.target)) {
-        pullStartYRef.current = null;
-        pullStartXRef.current = null;
-        pullActiveRef.current = false;
-        return;
-      }
-      pullStartYRef.current = e.touches[0].clientY;
-      pullStartXRef.current = e.touches[0].clientX;
-      pullActiveRef.current = false;
-      pullDistanceRef.current = 0;
-    };
-
-    const onTouchMove = (e: TouchEvent) => {
-      if (
-        pullStartYRef.current === null ||
-        pullStartXRef.current === null ||
-        isRefreshing
-      ) {
-        return;
-      }
-      if (e.touches.length !== 1) return;
-
-      const dy = e.touches[0].clientY - pullStartYRef.current;
-      const dx = e.touches[0].clientX - pullStartXRef.current;
-
-      if (!pullActiveRef.current) {
-        if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) {
-          pullStartYRef.current = null;
-          pullStartXRef.current = null;
-          return;
-        }
-        if (dy > 10 && canStartPullAtTarget(e.target)) {
-          pullActiveRef.current = true;
-        }
-      }
-
-      if (pullActiveRef.current) {
-        if (dy <= 0) {
-          pullActiveRef.current = false;
-          pullDistanceRef.current = 0;
-          setPullDistance(0);
-          return;
-        }
-        if (e.cancelable) e.preventDefault();
-        const damped = Math.min(88, Math.round((dy - 10) * 0.45));
-        pullDistanceRef.current = damped;
-        setPullDistance(damped);
-      }
-    };
-
-    const finishPull = () => {
-      if (!pullActiveRef.current) {
-        pullStartYRef.current = null;
-        pullStartXRef.current = null;
-        return;
-      }
-      const finalDist = pullDistanceRef.current;
-      pullStartYRef.current = null;
-      pullStartXRef.current = null;
-      pullActiveRef.current = false;
-
-      if (finalDist >= 56) {
-        if (navigator.vibrate) {
-          try {
-            navigator.vibrate(18);
-          } catch {}
-        }
-        setIsRefreshing(true);
-        setPullDistance(56);
-        pullDistanceRef.current = 56;
-        setTimeout(() => {
-          window.location.reload();
-        }, 280);
-      } else {
-        pullDistanceRef.current = 0;
-        setPullDistance(0);
-      }
-    };
-
-    window.addEventListener('touchstart', onTouchStart, { passive: true });
-    window.addEventListener('touchmove', onTouchMove, { passive: false });
-    window.addEventListener('touchend', finishPull, { passive: true });
-    window.addEventListener('touchcancel', finishPull, { passive: true });
-
-    return () => {
-      window.removeEventListener('touchstart', onTouchStart);
-      window.removeEventListener('touchmove', onTouchMove);
-      window.removeEventListener('touchend', finishPull);
-      window.removeEventListener('touchcancel', finishPull);
-    };
-  }, [showScanner, showAdminSecurityModal, isRefreshing]);
 
   const mainNavItems = [
     { key: 'nav.home', path: '/', icon: Home, labelKm: 'ផ្ទះ', labelEn: 'Home' },
@@ -1209,27 +1220,59 @@ export function Header() {
     return role.replace(/_/g, ' ').toUpperCase();
   };
 
+  const pullProgress = Math.min(1, pullDistance / 68);
+  const showPullIndicator = pullDistance > 6 || isRefreshing;
+
   return (
     <>
       <div id="global-qr-file-hidden" className="hidden" />
-      <div
-        id="bipa-master-bg"
-        style={{ position: 'fixed', inset: 0, zIndex: 0, pointerEvents: 'none' }}
-        className="select-none overflow-hidden"
-      >
-        <img
-          src="https://i.ibb.co/KY0bJNW/b151bd61-2587-445b-b245-2ddaea928120.png"
-          alt=""
-          className="w-full h-full object-cover object-center"
-        />
-        <div className="absolute inset-0 bg-[#041028]/15 dark:bg-[#040c1d]/50 transition-colors duration-300" />
-      </div>
+
+      {/* Dynamic Per-User Theme Background & Fullscreen Holiday/Festival Splash Runtime */}
+      <BipaThemeAndFestivalRuntime />
+
+      {/* Clean Icon-Only Floating Pull-to-Refresh Indicator (ZERO TEXT) */}
+      {showPullIndicator && (
+        <div
+          aria-hidden="true"
+          className="fixed left-1/2 -translate-x-1/2 pointer-events-none transition-transform duration-150"
+          style={{
+            zIndex: 250,
+            top: `calc(max(0.75rem, env(safe-area-inset-top)) + ${
+              isRefreshing ? 16 : Math.round(pullDistance * 0.45)
+            }px)`
+          }}
+        >
+          <div
+            className={cn(
+              'w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border transition-all duration-150',
+              isLight
+                ? 'bg-white/90 border-slate-200/90 text-blue-600 shadow-[0_8px_24px_rgba(15,23,42,0.16)]'
+                : 'bg-[#0b152b]/88 border-white/20 text-sky-400 shadow-[0_8px_26px_rgba(0,0,0,0.5)]'
+            )}
+            style={{
+              transform: `scale(${isRefreshing ? 1.05 : 0.72 + pullProgress * 0.3})`,
+              opacity: isRefreshing ? 1 : Math.min(1, 0.35 + pullProgress * 0.65)
+            }}
+          >
+            <RefreshCw
+              className={cn('h-5 w-5 stroke-[2.2]', isRefreshing ? 'animate-spin' : '')}
+              style={
+                !isRefreshing
+                  ? {
+                      transform: `rotate(${Math.round(pullDistance * 3.8)}deg)`,
+                      opacity: pullProgress >= 1 ? 1 : 0.78
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        </div>
+      )}
 
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Moul&family=Siemreap&display=swap');
         html {
           font-family: 'Siemreap', sans-serif !important;
-          background-color: #091224 !important;
           margin: 0 !important;
           padding: 0 !important;
           width: 100% !important;
@@ -1337,42 +1380,6 @@ export function Header() {
             : ''
         }
       `}</style>
-
-      {(pullDistance > 4 || isRefreshing) && (
-        <div
-          className="fixed left-1/2 -translate-x-1/2 pointer-events-none flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#091224]/85 backdrop-blur-xl border border-white/15 text-white shadow-[0_10px_28px_rgba(2,8,23,0.55)] font-khmer text-[11px] transition-opacity duration-150"
-          style={{
-            zIndex: 135,
-            top: `calc(env(safe-area-inset-top) + ${Math.min(74, 16 + pullDistance * 0.72)}px)`,
-            opacity: isRefreshing ? 1 : Math.min(1, pullDistance / 36)
-          }}
-        >
-          <RefreshCw
-            className={cn(
-              'h-3.5 w-3.5 text-blue-400 transition-transform duration-150',
-              isRefreshing ? 'animate-spin' : ''
-            )}
-            style={
-              !isRefreshing
-                ? { transform: `rotate(${Math.min(360, pullDistance * 5)}deg)` }
-                : undefined
-            }
-          />
-          <span>
-            {isRefreshing
-              ? lang === 'km'
-                ? ''
-                : ''
-              : pullDistance >= 56
-              ? lang === 'km'
-                ? ''
-                : ''
-              : lang === 'km'
-              ? ''
-              : ''}
-          </span>
-        </div>
-      )}
 
       {showScanner && (
         <div
@@ -1493,32 +1500,39 @@ export function Header() {
         <>
           <header
             className={cn(
-              'fixed top-0 left-0 right-0 w-full text-white m-0 pt-[env(safe-area-inset-top)] transition-all duration-300',
-              isScrolled ? 'pointer-events-none' : ''
+              'fixed top-0 left-0 right-0 w-full m-0 pt-[env(safe-area-inset-top)] transition-all duration-300',
+              isHeaderScrolled ? 'pointer-events-none' : 'pointer-events-auto'
             )}
             style={{ zIndex: 110 }}
           >
+            {/* Scroll-reactive Colored Header Background Bar (slides/fades away on scroll) */}
             <div
-              aria-hidden="true"
               className={cn(
-                'absolute inset-0 bg-[#091224]/95 backdrop-blur-md shadow-[0_4px_20px_rgba(4,12,29,0.45)] border-b border-slate-800/80 transition-all duration-300 ease-out pointer-events-none',
-                isScrolled ? '-translate-y-full opacity-0' : 'translate-y-0 opacity-100'
+                'absolute inset-0 transition-all duration-300 ease-out pointer-events-none backdrop-blur-xl border-b',
+                isLight
+                  ? 'bg-white/88 border-slate-200/90 shadow-[0_6px_24px_rgba(15,23,42,0.08)]'
+                  : 'bg-[#091224]/90 border-slate-800/80 shadow-[0_6px_24px_rgba(4,12,29,0.45)]',
+                isHeaderScrolled
+                  ? 'opacity-0 -translate-y-full'
+                  : 'opacity-100 translate-y-0'
               )}
             />
 
             <div className="relative z-10 w-full max-w-7xl mx-auto px-3 sm:px-6">
               <div className="flex items-center justify-between gap-2 h-14 sm:h-16">
+                {/* Pure Floating Left Logo + Name (NO surrounding background box or border) */}
                 <button
                   type="button"
                   onClick={() => navigate('/')}
                   className={cn(
-                    'pointer-events-auto flex items-center gap-2 sm:gap-2.5 min-w-0 max-w-[calc(100%-3.25rem)] md:max-w-none text-left group transition-all duration-300',
-                    isScrolled
-                      ? 'bg-[#091224]/65 backdrop-blur-xl border border-white/15 rounded-full py-1 pl-1.5 pr-3.5 shadow-[0_10px_28px_rgba(2,8,23,0.5)]'
-                      : 'py-1'
+                    'pointer-events-auto flex items-center gap-2 sm:gap-2.5 min-w-0 max-w-[78%] md:max-w-none text-left group py-1 bg-transparent border-0 transition-all duration-300 active:scale-[0.98]',
+                    isHeaderScrolled &&
+                      (isLight
+                        ? 'drop-shadow-[0_2px_10px_rgba(255,255,255,0.95)]'
+                        : 'drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]')
                   )}
                 >
-                  <div className="flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden shrink-0 bg-white ring-2 ring-blue-500/35 shadow-xs">
+                  <div className="flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full overflow-hidden shrink-0 bg-white ring-2 ring-blue-500/35 shadow-[0_4px_14px_rgba(0,0,0,0.28)]">
                     {systemLogoUrl ? (
                       <img src={systemLogoUrl} alt="Logo" className="w-full h-full object-contain p-0.5" />
                     ) : (
@@ -1528,16 +1542,24 @@ export function Header() {
                     )}
                   </div>
                   <div className="text-left flex flex-col justify-center min-w-0">
-                    <div className="font-moul-kh text-[11px] sm:text-sm md:text-base leading-snug tracking-wide text-white truncate">
+                    <div
+                      className={cn(
+                        'font-moul-kh text-[11px] sm:text-sm md:text-base leading-snug tracking-wide truncate transition-colors',
+                        isLight ? 'text-slate-900' : 'text-white'
+                      )}
+                    >
                       {lang === 'km' ? systemNameKm || 'មណ្ឌលនិស្សិត BIPA' : systemNameEn || 'BIPA Residence'}
                     </div>
                   </div>
                 </button>
 
+                {/* Desktop Floating Nav Pill */}
                 <div
                   className={cn(
-                    'pointer-events-auto hidden md:flex items-center bg-[#1e293b]/90 rounded-full px-2 py-1 shadow-inner border border-slate-700/60 transition-all duration-300',
-                    isScrolled ? 'backdrop-blur-xl shadow-[0_10px_28px_rgba(2,8,23,0.5)] border-white/15' : ''
+                    'pointer-events-auto hidden md:flex items-center rounded-full px-2 py-1 border transition-all duration-300',
+                    isLight
+                      ? 'bg-slate-100/90 border-slate-200/90 shadow-sm backdrop-blur-xl'
+                      : 'bg-[#1e293b]/85 border-slate-700/60 shadow-inner backdrop-blur-xl'
                   )}
                 >
                   {mainNavItems.map((item) => (
@@ -1548,6 +1570,8 @@ export function Header() {
                         'flex items-center gap-2 px-4 py-1.5 text-xs rounded-full transition-all duration-300 font-khmer',
                         isActive(item.path)
                           ? 'bg-[#3b82f6] text-white shadow-md'
+                          : isLight
+                          ? 'text-slate-700 hover:text-slate-950 hover:bg-white/80'
                           : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
                       )}
                     >
@@ -1558,25 +1582,56 @@ export function Header() {
 
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <button className="flex items-center gap-2 px-4 py-1.5 text-xs rounded-full text-slate-300 hover:text-white hover:bg-slate-700/50 transition-all duration-300 font-khmer">
+                      <button
+                        className={cn(
+                          'flex items-center gap-2 px-4 py-1.5 text-xs rounded-full transition-all duration-300 font-khmer',
+                          isLight
+                            ? 'text-slate-700 hover:text-slate-950 hover:bg-white/80'
+                            : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
+                        )}
+                      >
                         <LayoutGrid className="h-4 w-4" />
                         <span>{lang === 'km' ? 'គ្រប់គ្រង' : 'Dashboard'}</span>
                         <ChevronDown className="h-3 w-3 opacity-70" />
                       </button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-52 bg-[#1e293b] border-slate-700 text-white font-khmer text-xs">
+                    <DropdownMenuContent
+                      align="end"
+                      className={cn(
+                        'w-56 font-khmer text-xs',
+                        isLight
+                          ? 'bg-white border-slate-200 text-slate-900'
+                          : 'bg-[#1e293b] border-slate-700 text-white'
+                      )}
+                    >
                       <DropdownMenuItem
                         onClick={() => navigate('/dashboard')}
-                        className="hover:bg-slate-800 cursor-pointer text-xs"
+                        className={cn(
+                          'cursor-pointer text-xs',
+                          isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-800'
+                        )}
                       >
-                        <LayoutDashboard className="h-4 w-4 mr-2.5 text-blue-400" />
+                        <LayoutDashboard className="h-4 w-4 mr-2.5 text-blue-500" />
                         <span>ផ្ទាំងគ្រប់គ្រង</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => openBipaThemePicker()}
+                        className={cn(
+                          'cursor-pointer text-xs',
+                          isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-800'
+                        )}
+                      >
+                        <Palette className="h-4 w-4 mr-2.5 text-fuchsia-500" />
+                        <span>{lang === 'km' ? 'ប្តូររូបរាងកម្មវិធី' : 'App Appearance'}</span>
                       </DropdownMenuItem>
                       {menuFeatureItems.map((item) => (
                         <DropdownMenuItem
                           key={item.path}
                           onClick={() => navigate(item.path)}
-                          className="hover:bg-slate-800 cursor-pointer text-xs"
+                          className={cn(
+                            'cursor-pointer text-xs',
+                            isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-800'
+                          )}
                         >
                           <item.icon className={cn('h-4 w-4 mr-2.5', item.color)} />
                           <span>{lang === 'km' ? item.labelKm : item.labelEn}</span>
@@ -1586,22 +1641,18 @@ export function Header() {
                   </DropdownMenu>
                 </div>
 
-                <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+                {/* Pure Floating Right QR Camera + Desktop User Account (NO surrounding box/color) */}
+                <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0 bg-transparent border-0">
                   <div
                     className={cn(
-                      'flex items-center md:mr-2 md:pr-4 transition-all duration-300',
-                      isScrolled ? '' : 'md:border-r border-slate-700/80'
+                      'flex items-center md:mr-2 md:border-r md:pr-4',
+                      isLight ? 'border-slate-200' : 'border-slate-700/80'
                     )}
                   >
                     <Button
                       onClick={() => setShowScanner(true)}
                       aria-label="Scan QR"
-                      className={cn(
-                        'bg-gradient-to-br from-[#3b82f6] to-[#2563eb] hover:from-[#2563eb] hover:to-[#1d4ed8] text-white rounded-xl border border-blue-400/25 w-9 h-9 sm:w-10 sm:h-10 p-0 flex items-center justify-center transition-all active:scale-95 shrink-0',
-                        isScrolled
-                          ? 'shadow-[0_10px_28px_rgba(37,99,235,0.55)] ring-1 ring-white/25'
-                          : 'shadow-[0_2px_12px_rgba(37,99,235,0.45)]'
-                      )}
+                      className="bg-gradient-to-br from-[#3b82f6] to-[#2563eb] hover:from-[#2563eb] hover:to-[#1d4ed8] text-white rounded-xl shadow-[0_6px_20px_rgba(37,99,235,0.45)] border border-blue-400/30 w-9 h-9 sm:w-10 sm:h-10 p-0 flex items-center justify-center transition-transform active:scale-95 shrink-0"
                     >
                       <QrCode className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
                     </Button>
@@ -1613,13 +1664,13 @@ export function Header() {
                         <Button
                           variant="ghost"
                           className={cn(
-                            'hidden md:flex text-white hover:bg-slate-800 gap-2 px-2 h-10 rounded-xl transition-all duration-300',
-                            isScrolled
-                              ? 'bg-[#091224]/65 backdrop-blur-xl border border-white/15 rounded-full px-3 shadow-[0_10px_28px_rgba(2,8,23,0.5)]'
-                              : ''
+                            'hidden md:flex gap-2 px-2 h-10 rounded-xl',
+                            isLight
+                              ? 'text-slate-800 hover:bg-slate-100/80'
+                              : 'text-white hover:bg-slate-800/80'
                           )}
                         >
-                          <Avatar className="h-8 w-8 border border-slate-600">
+                          <Avatar className="h-8 w-8 border border-slate-500/40">
                             <AvatarImage src={profile?.avatar_url ? profile.avatar_url : undefined} />
                             <AvatarFallback className="bg-[#eab308] text-[#0f172a] text-xs">
                               {profile?.display_name?.charAt(0).toUpperCase() || 'U'}
@@ -1629,52 +1680,101 @@ export function Header() {
                             <span className="text-xs max-w-[100px] truncate leading-none">
                               {profile?.display_name || 'User'}
                             </span>
-                            <span className="text-[9px] text-slate-400 mt-1 uppercase leading-none">
+                            <span
+                              className={cn(
+                                'text-[9px] mt-1 uppercase leading-none',
+                                isLight ? 'text-slate-500' : 'text-slate-400'
+                              )}
+                            >
                               {renderRole(profile?.role)}
                             </span>
                           </div>
                           <ChevronDown className="h-3.5 w-3.5 opacity-50 ml-1" />
                         </Button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-52 bg-[#1e293b] border-slate-700 text-white font-khmer text-xs">
+                      <DropdownMenuContent
+                        align="end"
+                        className={cn(
+                          'w-52 font-khmer text-xs',
+                          isLight
+                            ? 'bg-white border-slate-200 text-slate-900'
+                            : 'bg-[#1e293b] border-slate-700 text-white'
+                        )}
+                      >
                         <DropdownMenuLabel>
                           <div className="flex flex-col gap-0.5">
                             <span className="text-xs">{profile?.display_name || 'User'}</span>
-                            <span className="text-[10px] text-slate-400">{profile?.email || ''}</span>
+                            <span
+                              className={cn(
+                                'text-[10px]',
+                                isLight ? 'text-slate-500' : 'text-slate-400'
+                              )}
+                            >
+                              {profile?.email || ''}
+                            </span>
                           </div>
                         </DropdownMenuLabel>
-                        <DropdownMenuSeparator className="bg-slate-700" />
-                        <DropdownMenuItem onClick={() => navigate('/dashboard')} className="hover:bg-slate-800 cursor-pointer text-xs">
+                        <DropdownMenuSeparator className={isLight ? 'bg-slate-200' : 'bg-slate-700'} />
+                        <DropdownMenuItem
+                          onClick={() => navigate('/dashboard')}
+                          className={cn(
+                            'cursor-pointer text-xs',
+                            isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-800'
+                          )}
+                        >
                           <LayoutDashboard className="h-4 w-4 mr-2.5 text-slate-400" />
                           គ្រប់គ្រង
                         </DropdownMenuItem>
 
                         {isAdminRoute ? (
-                          <DropdownMenuItem onClick={() => navigate('/')} className="hover:bg-slate-800 cursor-pointer text-xs">
+                          <DropdownMenuItem
+                            onClick={() => navigate('/')}
+                            className={cn(
+                              'cursor-pointer text-xs',
+                              isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-800'
+                            )}
+                          >
                             <Eye className="h-4 w-4 mr-2.5 text-slate-400" />
                             View Site
                           </DropdownMenuItem>
                         ) : (
                           isAdmin && (
-                            <DropdownMenuItem onClick={() => navigate('/admin')} className="hover:bg-slate-800 cursor-pointer text-xs">
+                            <DropdownMenuItem
+                              onClick={() => navigate('/admin')}
+                              className={cn(
+                                'cursor-pointer text-xs',
+                                isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-800'
+                              )}
+                            >
                               <Shield className="h-4 w-4 mr-2.5 text-slate-400" />
                               Admin
                             </DropdownMenuItem>
                           )
                         )}
 
-                        <DropdownMenuItem onClick={() => navigate('/profile')} className="hover:bg-slate-800 cursor-pointer text-xs">
+                        <DropdownMenuItem
+                          onClick={() => navigate('/profile')}
+                          className={cn(
+                            'cursor-pointer text-xs',
+                            isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-800'
+                          )}
+                        >
                           <User className="h-4 w-4 mr-2.5 text-slate-400" />
                           {t('nav.profile')}
                         </DropdownMenuItem>
 
-                        <DropdownMenuSeparator className="bg-slate-700" />
+                        <DropdownMenuSeparator className={isLight ? 'bg-slate-200' : 'bg-slate-700'} />
                         <div className="px-2 py-1.5 flex items-center justify-between">
                           <Button
                             variant="ghost"
                             size="sm"
                             onClick={() => setLang(lang === 'en' ? 'km' : 'en')}
-                            className="text-slate-300 hover:text-white hover:bg-slate-800 text-xs h-8"
+                            className={cn(
+                              'text-xs h-8',
+                              isLight
+                                ? 'text-slate-700 hover:bg-slate-100'
+                                : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                            )}
                           >
                             <Languages className="h-3.5 w-3.5 mr-1.5" />
                             {lang === 'en' ? 'KH' : 'EN'}
@@ -1683,16 +1783,24 @@ export function Header() {
                             variant="ghost"
                             size="sm"
                             onClick={toggleTheme}
-                            className="text-slate-300 hover:text-white hover:bg-slate-800 text-xs h-8"
+                            className={cn(
+                              'text-xs h-8',
+                              isLight
+                                ? 'text-slate-700 hover:bg-slate-100'
+                                : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                            )}
                           >
                             {theme === 'light' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
                           </Button>
                         </div>
-                        <DropdownMenuSeparator className="bg-slate-700" />
+                        <DropdownMenuSeparator className={isLight ? 'bg-slate-200' : 'bg-slate-700'} />
 
                         <DropdownMenuItem
                           onClick={handleSignOut}
-                          className="text-red-400 hover:bg-slate-800 hover:text-red-300 cursor-pointer text-xs"
+                          className={cn(
+                            'text-red-500 cursor-pointer text-xs',
+                            isLight ? 'hover:bg-red-50' : 'hover:bg-slate-800 hover:text-red-300'
+                          )}
                         >
                           <LogOut className="h-4 w-4 mr-2.5" />
                           {t('nav.signOut')}
@@ -1700,19 +1808,24 @@ export function Header() {
                       </DropdownMenuContent>
                     </DropdownMenu>
                   ) : (
-                    <div
-                      className={cn(
-                        'hidden md:flex items-center gap-2 font-khmer transition-all duration-300',
-                        isScrolled
-                          ? 'bg-[#091224]/65 backdrop-blur-xl border border-white/15 rounded-full px-2.5 py-1 shadow-[0_10px_28px_rgba(2,8,23,0.5)]'
-                          : ''
-                      )}
-                    >
-                      <Button variant="ghost" size="sm" onClick={() => navigate('/signin')} className="text-white hover:bg-white/10 text-xs">
+                    <div className="hidden md:flex items-center gap-2 font-khmer">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => navigate('/signin')}
+                        className={cn(
+                          'text-xs',
+                          isLight ? 'text-slate-800 hover:bg-slate-100' : 'text-white hover:bg-white/10'
+                        )}
+                      >
                         <LogIn className="h-3.5 w-3.5 mr-1.5" />
                         {t('nav.signIn')}
                       </Button>
-                      <Button size="sm" onClick={() => navigate('/signup')} className="bg-[#3b82f6] hover:bg-[#2563eb] text-white text-xs">
+                      <Button
+                        size="sm"
+                        onClick={() => navigate('/signup')}
+                        className="bg-[#3b82f6] hover:bg-[#2563eb] text-white text-xs"
+                      >
                         <UserPlus className="h-3.5 w-3.5 mr-1.5" />
                         {t('nav.createAccount')}
                       </Button>
@@ -1726,8 +1839,14 @@ export function Header() {
         </>
       )}
 
+      {/* Sleek Floating Frosted Bottom Navigation Dock */}
       <nav
-        className="md:hidden fixed left-3 right-3 bottom-[max(0.65rem,env(safe-area-inset-bottom))] max-w-md mx-auto rounded-[26px] bg-white/75 dark:bg-[#091224]/70 backdrop-blur-xl border border-slate-200/75 dark:border-white/15 px-2 py-1.5 shadow-[0_14px_38px_rgba(2,8,23,0.48),0_4px_14px_rgba(59,130,246,0.18)] font-khmer transition-all duration-300"
+        className={cn(
+          'md:hidden fixed left-3 right-3 bottom-[max(0.55rem,env(safe-area-inset-bottom))] rounded-[26px] backdrop-blur-2xl border px-2 pt-1.5 pb-1.5 font-khmer transition-all duration-300',
+          isLight
+            ? 'bg-white/88 border-slate-200/90 shadow-[0_12px_36px_rgba(15,23,42,0.14)]'
+            : 'bg-[#0b152b]/82 border-white/15 shadow-[0_14px_38px_rgba(0,0,0,0.58)]'
+        )}
         style={{ zIndex: 110 }}
       >
         <div className="grid grid-cols-5 items-end gap-0.5 max-w-md mx-auto">
@@ -1736,7 +1855,11 @@ export function Header() {
             onClick={() => navigate('/')}
             className={cn(
               'flex flex-col items-center justify-center py-0.5 px-0.5 min-w-0 transition-colors',
-              isActive('/') ? 'text-[#3b82f6] font-bold' : 'text-slate-500 dark:text-slate-400'
+              isActive('/')
+                ? 'text-[#3b82f6] font-bold'
+                : isLight
+                ? 'text-slate-500 hover:text-slate-900'
+                : 'text-slate-400 hover:text-white'
             )}
           >
             <Home className="h-[18px] w-[18px] shrink-0" />
@@ -1750,7 +1873,11 @@ export function Header() {
             onClick={() => navigate('/attendance')}
             className={cn(
               'flex flex-col items-center justify-center py-0.5 px-0.5 min-w-0 transition-colors',
-              isActive('/attendance') ? 'text-[#3b82f6] font-bold' : 'text-slate-500 dark:text-slate-400'
+              isActive('/attendance')
+                ? 'text-[#3b82f6] font-bold'
+                : isLight
+                ? 'text-slate-500 hover:text-slate-900'
+                : 'text-slate-400 hover:text-white'
             )}
           >
             <UserCheck className="h-[18px] w-[18px] shrink-0" />
@@ -1762,14 +1889,17 @@ export function Header() {
           <button
             type="button"
             onClick={() => navigate('/dashboard')}
-            className="flex flex-col items-center justify-end min-w-0 px-0.5 -mt-5"
+            className="flex flex-col items-center justify-end min-w-0 px-0.5 -mt-6"
           >
             <div
               className={cn(
-                'text-white h-[46px] w-[46px] flex items-center justify-center rounded-full shadow-lg border-[3px] border-white dark:border-[#091224] transition-all active:scale-95 shrink-0',
+                'text-white h-[48px] w-[48px] flex items-center justify-center rounded-full shadow-xl border-[3px] transition-all active:scale-95 shrink-0',
+                isLight ? 'border-white' : 'border-[#0b152b]',
                 isDashboardOverlay
-                  ? 'bg-[#3b82f6] shadow-[0_0_16px_rgba(59,130,246,0.5)]'
-                  : 'bg-[#1e293b]'
+                  ? 'bg-[#3b82f6] shadow-[0_6px_22px_rgba(59,130,246,0.55)]'
+                  : isLight
+                  ? 'bg-slate-800 shadow-[0_6px_18px_rgba(15,23,42,0.28)]'
+                  : 'bg-[#1e293b] shadow-[0_6px_18px_rgba(0,0,0,0.45)]'
               )}
             >
               <LayoutDashboard className="h-5 w-5" />
@@ -1777,7 +1907,11 @@ export function Header() {
             <span
               className={cn(
                 'mt-0.5 text-[10px] leading-tight truncate w-full text-center',
-                isDashboardOverlay ? 'text-[#3b82f6] font-bold' : 'text-slate-600 dark:text-slate-300'
+                isDashboardOverlay
+                  ? 'text-[#3b82f6] font-bold'
+                  : isLight
+                  ? 'text-slate-700'
+                  : 'text-slate-300'
               )}
             >
               {lang === 'km' ? 'គ្រប់គ្រង' : 'Dashboard'}
@@ -1789,7 +1923,11 @@ export function Header() {
             onClick={() => navigate('/leave')}
             className={cn(
               'flex flex-col items-center justify-center py-0.5 px-0.5 min-w-0 transition-colors',
-              isActive('/leave') ? 'text-[#3b82f6] font-bold' : 'text-slate-500 dark:text-slate-400'
+              isActive('/leave')
+                ? 'text-[#3b82f6] font-bold'
+                : isLight
+                ? 'text-slate-500 hover:text-slate-900'
+                : 'text-slate-400 hover:text-white'
             )}
           >
             <FileText className="h-[18px] w-[18px] shrink-0" />
@@ -1803,7 +1941,11 @@ export function Header() {
             onClick={() => navigate('/about')}
             className={cn(
               'flex flex-col items-center justify-center py-0.5 px-0.5 min-w-0 transition-colors',
-              isActive('/about') ? 'text-[#3b82f6] font-bold' : 'text-slate-500 dark:text-slate-400'
+              isActive('/about')
+                ? 'text-[#3b82f6] font-bold'
+                : isLight
+                ? 'text-slate-500 hover:text-slate-900'
+                : 'text-slate-400 hover:text-white'
             )}
           >
             <Info className="h-[18px] w-[18px] shrink-0" />
@@ -1818,7 +1960,7 @@ export function Header() {
         <div
           id="bipa-dashboard-scroll-container"
           style={{ zIndex: 88, WebkitOverflowScrolling: 'touch' }}
-          className="bipa-single-overlay-box fixed top-0 bottom-[80px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto scrollbar-thin"
+          className="bipa-single-overlay-box fixed top-0 bottom-[76px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto scrollbar-thin"
         >
           <StudentPersonalDashboard />
         </div>
@@ -1829,7 +1971,7 @@ export function Header() {
           id="bipa-active-single-view"
           style={{ zIndex: 88, WebkitOverflowScrolling: 'touch' }}
           className={cn(
-            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[80px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
+            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[76px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
             isAdmin && location.pathname.startsWith('/admin') ? 'lg:left-64' : ''
           )}
         >
@@ -1848,7 +1990,7 @@ export function Header() {
           id="bipa-active-single-view"
           style={{ zIndex: 88, WebkitOverflowScrolling: 'touch' }}
           className={cn(
-            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[80px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
+            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[76px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
             isAdmin && location.pathname.startsWith('/admin') ? 'lg:left-64' : ''
           )}
         >
@@ -1867,7 +2009,7 @@ export function Header() {
           id="bipa-active-single-view"
           style={{ zIndex: 88, WebkitOverflowScrolling: 'touch' }}
           className={cn(
-            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[80px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
+            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[76px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
             isAdmin && location.pathname.startsWith('/admin') ? 'lg:left-64' : ''
           )}
         >
@@ -1886,7 +2028,7 @@ export function Header() {
           id="bipa-active-single-view"
           style={{ zIndex: 88, WebkitOverflowScrolling: 'touch' }}
           className={cn(
-            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[80px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
+            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[76px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
             isAdmin && location.pathname.startsWith('/admin') ? 'lg:left-64' : ''
           )}
         >
@@ -1907,11 +2049,24 @@ export function Header() {
           id="bipa-active-single-view"
           style={{ zIndex: 88, WebkitOverflowScrolling: 'touch' }}
           className={cn(
-            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[80px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
+            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[76px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
             isAdmin && location.pathname.startsWith('/admin') ? 'lg:left-64' : ''
           )}
         >
           <CenterExpenseAdminDashboard />
+        </div>
+      )}
+
+      {isThemesOverlay && (
+        <div
+          id="bipa-active-single-view"
+          style={{ zIndex: 88, WebkitOverflowScrolling: 'touch' }}
+          className={cn(
+            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[76px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
+            isAdmin && location.pathname.startsWith('/admin') ? 'lg:left-64' : ''
+          )}
+        >
+          <ThemeAndFestivalAdminPanel />
         </div>
       )}
 

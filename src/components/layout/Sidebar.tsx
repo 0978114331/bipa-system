@@ -35,7 +35,8 @@ import {
   Mail,
   CheckCircle2,
   Link2,
-  Wallet
+  Wallet,
+  Palette
 } from 'lucide-react';
 import { UserRole } from '@/types';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -285,6 +286,10 @@ export function Sidebar() {
   const isExpensesRoute =
     location.search.includes('page=expenses') ||
     location.pathname.startsWith('/admin/expenses');
+
+  const isThemesRoute =
+    location.search.includes('page=themes') ||
+    location.pathname.startsWith('/admin/themes');
 
   const isResidenceManagerRoute = location.pathname.startsWith('/admin/residences');
   const isSettingsRoute = location.pathname.startsWith('/admin/settings');
@@ -745,6 +750,12 @@ export function Sidebar() {
       roles: ['super_admin', 'residence_admin', 'finance_admin', 'duty_manager']
     },
     {
+      label: isKhmer ? 'រូបរាង & បុណ្យទាន' : 'Themes & Splash',
+      path: '/admin?page=themes',
+      icon: Palette,
+      roles: ['super_admin', 'residence_admin', 'finance_admin', 'duty_manager']
+    },
+    {
       label: t('settings.title'),
       path: '/admin/settings',
       icon: Settings,
@@ -770,13 +781,15 @@ export function Sidebar() {
     if (path === '/admin?page=home-manager') return showHomeManager;
     if (path === '/admin?page=user-passwords') return isUserPasswordsRoute;
     if (path === '/admin?page=expenses') return isExpensesRoute;
-    if (showHomeManager || isUserPasswordsRoute || isExpensesRoute) return false;
+    if (path === '/admin?page=themes') return isThemesRoute;
+    if (showHomeManager || isUserPasswordsRoute || isExpensesRoute || isThemesRoute) return false;
     if (path === '/admin' || path === '/dashboard') {
       return (
         location.pathname === path &&
         !location.search.includes('page=home-manager') &&
         !location.search.includes('page=user-passwords') &&
-        !location.search.includes('page=expenses')
+        !location.search.includes('page=expenses') &&
+        !location.search.includes('page=themes')
       );
     }
     return location.pathname.startsWith(path);
@@ -946,7 +959,7 @@ export function Sidebar() {
         </aside>
       )}
 
-      {isSettingsRoute && isAdminRole && !showHomeManager && !isUserPasswordsRoute && (
+      {isSettingsRoute && isAdminRole && !showHomeManager && !isUserPasswordsRoute && !isThemesRoute && (
         <div
           style={{ height: 'calc(100dvh - 4rem)' }}
           className="fixed top-16 sm:top-20 left-0 lg:left-64 right-0 z-30 bg-[#f4f6fb] dark:bg-[#0b1120] overflow-y-auto p-3 sm:p-6 pb-28 font-khmer space-y-5 scrollbar-thin"
@@ -1333,7 +1346,7 @@ export function Sidebar() {
         </div>
       )}
 
-      {isUserPasswordsRoute && isAdminRole && !showHomeManager && (
+      {isUserPasswordsRoute && isAdminRole && !showHomeManager && !isThemesRoute && (
         <div
           style={{ height: 'calc(100dvh - 4rem)' }}
           className="fixed top-16 sm:top-20 left-0 lg:left-64 right-0 z-30 bg-[#f4f6fb] dark:bg-[#0b1120] overflow-y-auto p-3 sm:p-6 pb-28 scrollbar-thin"
@@ -1342,7 +1355,7 @@ export function Sidebar() {
         </div>
       )}
 
-      {isResidenceManagerRoute && isAdminRole && !showHomeManager && !isUserPasswordsRoute && (
+      {isResidenceManagerRoute && isAdminRole && !showHomeManager && !isUserPasswordsRoute && !isThemesRoute && (
         <div
           style={{ height: 'calc(100dvh - 4rem)' }}
           className="fixed top-16 sm:top-20 left-0 lg:left-64 right-0 z-30 bg-[#f4f6fb] dark:bg-[#0b1120] overflow-y-auto p-3 sm:p-6 pb-28 scrollbar-thin"
@@ -1351,7 +1364,7 @@ export function Sidebar() {
         </div>
       )}
 
-      {showHomeManager && isAdminRole && (
+      {showHomeManager && isAdminRole && !isThemesRoute && (
         <div
           style={{ height: 'calc(100dvh - 4rem)' }}
           className="fixed top-16 sm:top-20 left-0 lg:left-64 right-0 z-30 bg-[#0b1120] overflow-y-auto p-3 sm:p-6 pb-28 font-khmer text-slate-200 space-y-5 scrollbar-thin"
@@ -2019,7 +2032,8 @@ export function Sidebar() {
       {location.pathname.startsWith('/admin/duties') &&
         isAdminRole &&
         !showHomeManager &&
-        !isUserPasswordsRoute && (
+        !isUserPasswordsRoute &&
+        !isThemesRoute && (
           <div
             style={{ height: 'calc(100dvh - 4rem)' }}
             className="fixed top-16 sm:top-20 left-0 lg:left-64 right-0 z-30 bg-[#f4f6fb] dark:bg-[#0b1120] overflow-y-auto p-3 sm:p-6 pb-28 scrollbar-thin"
@@ -2030,7 +2044,8 @@ export function Sidebar() {
 
       {(location.pathname.startsWith('/dashboard/duties') || location.pathname === '/duties') &&
         !showHomeManager &&
-        !isUserPasswordsRoute && (
+        !isUserPasswordsRoute &&
+        !isThemesRoute && (
           <div
             style={{ height: 'calc(100dvh - 4rem)' }}
             className="fixed top-16 sm:top-20 left-0 lg:left-64 right-0 z-30 bg-[#f4f6fb] dark:bg-[#0b1120] overflow-y-auto p-3 sm:p-6 pb-28 scrollbar-thin"
@@ -2044,7 +2059,8 @@ export function Sidebar() {
       {location.pathname.startsWith('/admin/payments') &&
         isAdminRole &&
         !showHomeManager &&
-        !isUserPasswordsRoute && (
+        !isUserPasswordsRoute &&
+        !isThemesRoute && (
           <div
             style={{ height: 'calc(100dvh - 4rem)' }}
             className="fixed top-16 sm:top-20 left-0 lg:left-64 right-0 z-30 bg-[#f4f6fb] dark:bg-[#0b1120] overflow-y-auto p-3 sm:p-6 pb-28 scrollbar-thin"
@@ -2055,7 +2071,8 @@ export function Sidebar() {
 
       {location.pathname.startsWith('/dashboard/payments') &&
         !showHomeManager &&
-        !isUserPasswordsRoute && (
+        !isUserPasswordsRoute &&
+        !isThemesRoute && (
           <div
             style={{ height: 'calc(100dvh - 4rem)' }}
             className="fixed top-16 sm:top-20 left-0 lg:left-64 right-0 z-30 bg-[#f4f6fb] dark:bg-[#0b1120] overflow-y-auto p-3 sm:p-6 pb-28 scrollbar-thin"
@@ -2069,7 +2086,8 @@ export function Sidebar() {
       {location.pathname.startsWith('/admin/assets') &&
         isAdminRole &&
         !showHomeManager &&
-        !isUserPasswordsRoute && (
+        !isUserPasswordsRoute &&
+        !isThemesRoute && (
           <div
             style={{ height: 'calc(100dvh - 4rem)' }}
             className="fixed top-16 sm:top-20 left-0 lg:left-64 right-0 z-30 bg-[#f4f6fb] dark:bg-[#0b1120] overflow-y-auto p-3 sm:p-6 pb-28 scrollbar-thin"
@@ -2080,7 +2098,8 @@ export function Sidebar() {
 
       {(location.pathname.startsWith('/dashboard/assets') || location.pathname === '/rice') &&
         !showHomeManager &&
-        !isUserPasswordsRoute && (
+        !isUserPasswordsRoute &&
+        !isThemesRoute && (
           <div
             style={{ height: 'calc(100dvh - 4rem)' }}
             className="fixed top-16 sm:top-20 left-0 lg:left-64 right-0 z-30 bg-[#f4f6fb] dark:bg-[#0b1120] overflow-y-auto p-3 sm:p-6 pb-28 scrollbar-thin"
@@ -2094,7 +2113,8 @@ export function Sidebar() {
       {location.pathname.startsWith('/admin/leave-requests') &&
         isAdminRole &&
         !showHomeManager &&
-        !isUserPasswordsRoute && (
+        !isUserPasswordsRoute &&
+        !isThemesRoute && (
           <div
             style={{ height: 'calc(100dvh - 4rem)' }}
             className="fixed top-16 sm:top-20 left-0 lg:left-64 right-0 z-30 bg-[#f4f6fb] dark:bg-[#0b1120] overflow-y-auto p-3 sm:p-6 pb-28 scrollbar-thin"

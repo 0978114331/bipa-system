@@ -27,7 +27,8 @@ import {
   PieChart,
   Mail,
   Shield,
-  UserCircle
+  UserCircle,
+  Palette
 } from 'lucide-react';
 import { initialStudents, BipaStudent } from './StudentListPage';
 import { cn } from '@/lib/utils';
@@ -294,10 +295,27 @@ export function AdminDashboard() {
       icon: Package,
       color:
         'text-orange-600 dark:text-orange-400 bg-orange-500/10 dark:bg-orange-500/15 border-orange-500/25 dark:border-orange-500/30'
+    },
+    {
+      labelKm: 'រូបរាង & បុណ្យទាន',
+      labelEn: 'Themes & Splash',
+      path: '/admin?page=themes',
+      icon: Palette,
+      color:
+        'text-pink-600 dark:text-pink-400 bg-pink-500/10 dark:bg-pink-500/15 border-pink-500/25 dark:border-pink-500/30'
     }
   ];
 
   const quickControlActions = [
+    {
+      titleKm: 'រូបរាង App (User) & ផ្ទាំងបុណ្យទាន',
+      titleEn: 'App Themes & Festival Splash',
+      subKm: 'ដាក់ Link រូប Background និងបើក/បិទ ផ្ទាំងបុណ្យទាន',
+      subEn: 'Manage user backgrounds & festival greeting screen',
+      path: '/admin?page=themes',
+      icon: Palette,
+      iconCls: 'bg-pink-500/15 text-pink-600 dark:text-pink-400'
+    },
     {
       titleKm: 'បង្ហោះព័ត៌មាន & រូបភាព Banner',
       titleEn: 'Manage Home News & Banners',
@@ -555,7 +573,7 @@ export function AdminDashboard() {
           </div>
         </div>
 
-        <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 sm:gap-2.5">
+        <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2 sm:gap-2.5">
           {quickModules.map((mod, i) => {
             const IconComp = mod.icon;
             return (
