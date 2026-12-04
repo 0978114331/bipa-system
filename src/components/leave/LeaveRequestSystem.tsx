@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -428,10 +429,14 @@ export function LeaveA4DocumentModal({
   const endParts = parseIsoDateToKhmerParts(item.endDate);
   const createdParts = parseIsoDateToKhmerParts(item.createdAt.split('T')[0]);
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
       onClick={onClose}
-      className="fixed inset-0 z-[240] bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 font-khmer overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-[240] bg-black/80 backdrop-blur-sm flex items-center justify-center px-2 sm:px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] font-khmer overflow-y-auto animate-in fade-in duration-200"
     >
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Battambang:wght@400;700&family=Moul&display=swap');
@@ -736,7 +741,8 @@ export function LeaveA4DocumentModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -784,10 +790,26 @@ export function LeaveStudentView({
   const [newYearInput, setNewYearInput] = useState('');
   const [showAddGroupBox, setShowAddGroupBox] = useState(false);
   const [newGroupInput, setNewGroupInput] = useState('');
+  const [selectedStudentA4Request, setSelectedStudentA4Request] =
+    useState<BipaLeaveRequestItem | null>(null);
+  const [logoUrl, setLogoUrl] = useState(
+    'https://i.ibb.co/tphX7kd4/ce2e43f3-9d48-4d71-86a6-dd1ac3d77c49.png'
+  );
 
   const loadLeaveData = async () => {
     const dbData = await fetchLeavePayloadFromDb();
     setPayload(dbData);
+
+    try {
+      const { data: setRow } = await supabase
+        .from('bipa_settings')
+        .select('logo_url')
+        .eq('id', '1')
+        .maybeSingle();
+      if (setRow && setRow.logo_url) {
+        setLogoUrl(setRow.logo_url);
+      }
+    } catch {}
   };
 
   const syncLinkedStudentProfile = async (codeToLookup: string) => {
@@ -902,6 +924,7 @@ export function LeaveStudentView({
   };
 
   const handleStartEditRequest = (req: BipaLeaveRequestItem) => {
+    if (req.status === 'approved') return;
     setEditingRequestId(req.id);
     setStudyYearKm(req.studyYearKm || '២');
     setAcademicYearKm(req.academicYearKm || '២០២៥-២០២៦');
@@ -922,6 +945,8 @@ export function LeaveStudentView({
   };
 
   const handleCancelLeaveRequest = async (reqId: string) => {
+    const targetReq = payload.requests.find((r) => r.id === reqId);
+    if (targetReq?.status === 'approved') return;
     if (!window.confirm('តើអ្នកពិតជាចង់បោះបង់សំណើច្បាប់នេះមែនទេ?')) return;
     const nextPayload: LeaveSystemPayload = {
       ...payload,
@@ -948,7 +973,7 @@ export function LeaveStudentView({
 
     if (editingRequestId) {
       const updatedList = payload.requests.map((r) =>
-        r.id === editingRequestId
+        r.id === editingRequestId && r.status !== 'approved'
           ? {
               ...r,
               studyYearKm: studyYearKm.trim() || '១',
@@ -1407,23 +1432,40 @@ export function LeaveStudentView({
                 </div>
 
                 <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-slate-200 dark:border-slate-800/80">
-                  <button
-                    type="button"
-                    onClick={() => handleStartEditRequest(req)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/30 text-blue-600 dark:text-blue-400 text-[10px] font-extrabold transition-colors"
-                  >
-                    <Edit2 className="h-3 w-3" />
-                    <span>កែប្រែ</span>
-                  </button>
+                  {req.status === 'approved' ? (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedStudentA4Request(req)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-extrabold shadow-xs transition-colors"
+                    >
+                      <Printer className="h-3 w-3" />
+                      <span>មើលក្រដាសច្បាប់ / ព្រីន (A4)</span>
+                    </button>
+                  ) : req.status === 'pending' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditRequest(req)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/30 text-blue-600 dark:text-blue-400 text-[10px] font-extrabold transition-colors"
+                      >
+                        <Edit2 className="h-3 w-3" />
+                        <span>កែប្រែ</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => handleCancelLeaveRequest(req.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-[10px] font-extrabold transition-colors"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    <span>បោះបង់សំណើ</span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCancelLeaveRequest(req.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-[10px] font-extrabold transition-colors"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>បោះបង់សំណើ</span>
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-[10px] font-bold text-rose-500">
+                      សំណើនេះមិនត្រូវបានអនុញ្ញាតទេ
+                    </span>
+                  )}
                 </div>
               </div>
             ))}
@@ -1434,6 +1476,14 @@ export function LeaveStudentView({
           </div>
         )}
       </div>
+
+      {selectedStudentA4Request && (
+        <LeaveA4DocumentModal
+          item={selectedStudentA4Request}
+          logoUrl={logoUrl}
+          onClose={() => setSelectedStudentA4Request(null)}
+        />
+      )}
     </div>
   );
 }

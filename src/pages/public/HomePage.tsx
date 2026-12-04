@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -698,238 +699,245 @@ export function HomePage() {
         </section>
       </div>
 
-      {selectedNews && (
-        <div
-          onClick={() => setSelectedNewsId(null)}
-          className="fixed inset-0 z-[120] bg-[#0f172a]/85 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 font-khmer"
-        >
+      {selectedNews &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-lg bg-white dark:bg-[#1e293b] rounded-2xl overflow-hidden shadow-2xl flex flex-col h-[88vh] max-h-[820px] border border-white/20"
+            onClick={() => setSelectedNewsId(null)}
+            className="fixed inset-0 z-[220] bg-[#0f172a]/85 backdrop-blur-sm flex items-center justify-center p-2.5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4 font-khmer"
           >
-            <button
-              onClick={() => setSelectedNewsId(null)}
-              className="absolute top-3.5 right-3.5 z-30 w-10 h-10 rounded-full bg-black/55 hover:bg-black/75 text-white flex items-center justify-center backdrop-blur-md transition-colors shadow-lg"
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-lg bg-white dark:bg-[#1e293b] rounded-2xl overflow-hidden shadow-2xl flex flex-col h-[min(86dvh,780px)] border border-white/20"
             >
-              <X className="h-5 w-5" />
-            </button>
-
-            <div className="h-[44%] shrink-0 overflow-y-auto bg-slate-100 dark:bg-slate-900 space-y-1.5 border-b border-slate-200 dark:border-slate-800 scrollbar-thin">
-              {selectedNews.images.map((imgUrl, index) => (
-                <img
-                  key={index}
-                  src={imgUrl}
-                  alt={`detail-${index}`}
-                  className="w-full object-cover block"
-                />
-              ))}
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-3.5 scrollbar-thin">
-              <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                <Clock className="h-4 w-4" />
-                <span>{isKhmer ? selectedNews.date_text_km : selectedNews.date_text_en}</span>
-              </div>
-
-              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white leading-snug">
-                {isKhmer ? selectedNews.title_km : selectedNews.title_en}
-              </h2>
-
-              {(selectedNews.subtitle_km || selectedNews.subtitle_en) && (
-                <p className="text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300">
-                  {isKhmer ? selectedNews.subtitle_km : selectedNews.subtitle_en}
-                </p>
-              )}
-
-              <div className="text-sm sm:text-base text-slate-700 dark:text-slate-200 whitespace-pre-line leading-relaxed pb-2">
-                {isKhmer ? selectedNews.description_km : selectedNews.description_en}
-              </div>
-            </div>
-
-            <div className="shrink-0 p-3 bg-white dark:bg-[#1e293b] flex items-center gap-2 border-t border-slate-100 dark:border-slate-800">
-              {(() => {
-                const isModalLiked = likedIds.includes(selectedNews.id);
-                return (
-                  <button
-                    type="button"
-                    onClick={(e) => handleToggleLike(selectedNews.id, e)}
-                    className={cn(
-                      'flex-1 h-10 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all border',
-                      isModalLiked
-                        ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/60 text-rose-600 dark:text-rose-400'
-                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                    )}
-                  >
-                    <Heart
-                      className={cn(
-                        'h-4 w-4 transition-colors',
-                        isModalLiked ? 'fill-rose-500 text-rose-500' : 'fill-white dark:fill-slate-900 text-slate-400'
-                      )}
-                    />
-                    <span>Liked ({selectedNews.likes})</span>
-                  </button>
-                );
-              })()}
-
-              <div className="flex-1 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm">
-                <Eye className="h-4 w-4 text-slate-500" />
-                <span>{selectedNews.views} Views</span>
-              </div>
-
               <button
                 type="button"
-                onClick={(e) => handleShareNews(selectedNews, e)}
-                className="w-11 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200/70 dark:border-blue-800/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shadow-sm active:scale-95 transition-transform"
+                aria-label="Close"
+                onClick={() => setSelectedNewsId(null)}
+                className="absolute top-3.5 right-3.5 z-30 w-10 h-10 rounded-full bg-slate-900/75 hover:bg-slate-900 border border-white/25 text-white flex items-center justify-center backdrop-blur-md transition-colors shadow-lg"
               >
-                <Share2 className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showManageModal && isAdmin && (
-        <div className="fixed inset-0 z-[130] bg-black/80 flex items-center justify-center p-3 sm:p-4 font-khmer">
-          <div className="bg-white dark:bg-[#1e293b] rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  onClick={() => setManageTab('news')}
-                  className={cn(
-                    'text-xs font-bold rounded-lg',
-                    manageTab === 'news' ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                  )}
-                >
-                  គ្រប់គ្រងព័ត៌មានទូទៅ ({newsList.length})
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => setManageTab('banners')}
-                  className={cn(
-                    'text-xs font-bold rounded-lg',
-                    manageTab === 'banners' ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                  )}
-                >
-                  គ្រប់គ្រងរូប Banner ({banners.length})
-                </Button>
-              </div>
-              <button onClick={() => setShowManageModal(false)} className="text-slate-400 hover:text-white p-1">
                 <X className="h-5 w-5" />
               </button>
-            </div>
 
-            <div className="p-4 overflow-y-auto space-y-5 flex-1">
-              {manageTab === 'news' ? (
-                <>
-                  <div className="bg-slate-50 dark:bg-[#0f172a] p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
-                    <h4 className="font-bold text-sm text-blue-500">
-                      {editingNews ? 'កែប្រែព័ត៌មាន (Edit News)' : 'បន្ថែមព័ត៌មានថ្មី (Add News Card)'}
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <Input value={formTitleKm} onChange={(e) => setFormTitleKm(e.target.value)} placeholder="ចំណងជើង (ខ្មែរ)..." className="text-xs" />
-                      <Input value={formTitleEn} onChange={(e) => setFormTitleEn(e.target.value)} placeholder="Title (English)..." className="text-xs" />
-                      <Input value={formDateKm} onChange={(e) => setFormDateKm(e.target.value)} placeholder="កាលបរិច្ឆេទខ្មែរ (ឧ. ព្រហស្បតិ៍ 3 កញ្ញា 2026)" className="text-xs" />
-                      <Input value={formDateEn} onChange={(e) => setFormDateEn(e.target.value)} placeholder="Date English (e.g. Thu 3 Sep 2026)" className="text-xs" />
-                      <Input value={formFbUrl} onChange={(e) => setFormFbUrl(e.target.value)} placeholder="Facebook Link (Optional)..." className="text-xs" />
-                      <Input value={formYtUrl} onChange={(e) => setFormYtUrl(e.target.value)} placeholder="YouTube Link (Optional)..." className="text-xs" />
-                    </div>
-                    <textarea
-                      value={formImagesText}
-                      onChange={(e) => setFormImagesText(e.target.value)}
-                      placeholder="ដាក់ Link រូបភាព (១ បន្ទាត់ ១ Link រូបភាព អាចដាក់ច្រើនសន្លឹក)..."
-                      className="w-full h-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs"
-                    />
-                    <textarea
-                      value={formDescKm}
-                      onChange={(e) => setFormDescKm(e.target.value)}
-                      placeholder="អត្ថបទព័ត៌មានលម្អិត (ភាសាខ្មែរ)..."
-                      className="w-full h-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs"
-                    />
-                    <textarea
-                      value={formDescEn}
-                      onChange={(e) => setFormDescEn(e.target.value)}
-                      placeholder="Full Description (English - Optional)..."
-                      className="w-full h-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs"
-                    />
-                    <div className="flex justify-end gap-2">
-                      {editingNews && (
-                        <Button variant="outline" size="sm" onClick={() => openEditNewsForm(undefined)} className="text-xs">
-                          បោះបង់ការកែ
-                        </Button>
+              <div className="h-[44%] shrink-0 overflow-y-auto bg-slate-100 dark:bg-slate-900 space-y-1.5 border-b border-slate-200 dark:border-slate-800 scrollbar-thin">
+                {selectedNews.images.map((imgUrl, index) => (
+                  <img
+                    key={index}
+                    src={imgUrl}
+                    alt={`detail-${index}`}
+                    className="w-full object-cover block"
+                  />
+                ))}
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-3.5 scrollbar-thin">
+                <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                  <Clock className="h-4 w-4" />
+                  <span>{isKhmer ? selectedNews.date_text_km : selectedNews.date_text_en}</span>
+                </div>
+
+                <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white leading-snug">
+                  {isKhmer ? selectedNews.title_km : selectedNews.title_en}
+                </h2>
+
+                {(selectedNews.subtitle_km || selectedNews.subtitle_en) && (
+                  <p className="text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300">
+                    {isKhmer ? selectedNews.subtitle_km : selectedNews.subtitle_en}
+                  </p>
+                )}
+
+                <div className="text-sm sm:text-base text-slate-700 dark:text-slate-200 whitespace-pre-line leading-relaxed pb-2">
+                  {isKhmer ? selectedNews.description_km : selectedNews.description_en}
+                </div>
+              </div>
+
+              <div className="shrink-0 p-3 bg-white dark:bg-[#1e293b] flex items-center gap-2 border-t border-slate-100 dark:border-slate-800">
+                {(() => {
+                  const isModalLiked = likedIds.includes(selectedNews.id);
+                  return (
+                    <button
+                      type="button"
+                      onClick={(e) => handleToggleLike(selectedNews.id, e)}
+                      className={cn(
+                        'flex-1 h-10 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all border',
+                        isModalLiked
+                          ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/60 text-rose-600 dark:text-rose-400'
+                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                       )}
-                      <Button size="sm" onClick={handleSaveNewsItem} className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
-                        <Plus className="h-3.5 w-3.5 mr-1" /> {editingNews ? 'រក្សាទុកការកែប្រែ' : 'បង្ហោះព័ត៌មាន'}
-                      </Button>
-                    </div>
-                  </div>
+                    >
+                      <Heart
+                        className={cn(
+                          'h-4 w-4 transition-colors',
+                          isModalLiked ? 'fill-rose-500 text-rose-500' : 'fill-white dark:fill-slate-900 text-slate-400'
+                        )}
+                      />
+                      <span>Liked ({selectedNews.likes})</span>
+                    </button>
+                  );
+                })()}
 
-                  <div className="space-y-2">
-                    {newsList.map((n) => (
-                      <div
-                        key={n.id}
-                        className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          {n.images[0] && (
-                            <img src={n.images[0]} alt="" className="w-12 h-12 rounded-lg object-cover shrink-0" />
-                          )}
-                          <div className="min-w-0">
-                            <p className="font-bold text-xs text-slate-900 dark:text-white truncate">{n.title_km}</p>
-                            <p className="text-[10px] text-slate-400">
-                              {n.date_text_km} • {n.images.length} រូប
-                            </p>
+                <div className="flex-1 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm">
+                  <Eye className="h-4 w-4 text-slate-500" />
+                  <span>{selectedNews.views} Views</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => handleShareNews(selectedNews, e)}
+                  className="w-11 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200/70 dark:border-blue-800/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shadow-sm active:scale-95 transition-transform"
+                >
+                  <Share2 className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {showManageModal &&
+        isAdmin &&
+        createPortal(
+          <div className="fixed inset-0 z-[230] bg-black/80 flex items-center justify-center p-3 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4 font-khmer">
+            <div className="bg-white dark:bg-[#1e293b] rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+              <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => setManageTab('news')}
+                    className={cn(
+                      'text-xs font-bold rounded-lg',
+                      manageTab === 'news' ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                    )}
+                  >
+                    គ្រប់គ្រងព័ត៌មានទូទៅ ({newsList.length})
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => setManageTab('banners')}
+                    className={cn(
+                      'text-xs font-bold rounded-lg',
+                      manageTab === 'banners' ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                    )}
+                  >
+                    គ្រប់គ្រងរូប Banner ({banners.length})
+                  </Button>
+                </div>
+                <button onClick={() => setShowManageModal(false)} className="text-slate-400 hover:text-white p-1">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="p-4 overflow-y-auto space-y-5 flex-1">
+                {manageTab === 'news' ? (
+                  <>
+                    <div className="bg-slate-50 dark:bg-[#0f172a] p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+                      <h4 className="font-bold text-sm text-blue-500">
+                        {editingNews ? 'កែប្រែព័ត៌មាន (Edit News)' : 'បន្ថែមព័ត៌មានថ្មី (Add News Card)'}
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <Input value={formTitleKm} onChange={(e) => setFormTitleKm(e.target.value)} placeholder="ចំណងជើង (ខ្មែរ)..." className="text-xs" />
+                        <Input value={formTitleEn} onChange={(e) => setFormTitleEn(e.target.value)} placeholder="Title (English)..." className="text-xs" />
+                        <Input value={formDateKm} onChange={(e) => setFormDateKm(e.target.value)} placeholder="កាលបរិច្ឆេទខ្មែរ (ឧ. ព្រហស្បតិ៍ 3 កញ្ញា 2026)" className="text-xs" />
+                        <Input value={formDateEn} onChange={(e) => setFormDateEn(e.target.value)} placeholder="Date English (e.g. Thu 3 Sep 2026)" className="text-xs" />
+                        <Input value={formFbUrl} onChange={(e) => setFormFbUrl(e.target.value)} placeholder="Facebook Link (Optional)..." className="text-xs" />
+                        <Input value={formYtUrl} onChange={(e) => setFormYtUrl(e.target.value)} placeholder="YouTube Link (Optional)..." className="text-xs" />
+                      </div>
+                      <textarea
+                        value={formImagesText}
+                        onChange={(e) => setFormImagesText(e.target.value)}
+                        placeholder="ដាក់ Link រូបភាព (១ បន្ទាត់ ១ Link រូបភាព អាចដាក់ច្រើនសន្លឹក)..."
+                        className="w-full h-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs"
+                      />
+                      <textarea
+                        value={formDescKm}
+                        onChange={(e) => setFormDescKm(e.target.value)}
+                        placeholder="អត្ថបទព័ត៌មានលម្អិត (ភាសាខ្មែរ)..."
+                        className="w-full h-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs"
+                      />
+                      <textarea
+                        value={formDescEn}
+                        onChange={(e) => setFormDescEn(e.target.value)}
+                        placeholder="Full Description (English - Optional)..."
+                        className="w-full h-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs"
+                      />
+                      <div className="flex justify-end gap-2">
+                        {editingNews && (
+                          <Button variant="outline" size="sm" onClick={() => openEditNewsForm(undefined)} className="text-xs">
+                            បោះបង់ការកែ
+                          </Button>
+                        )}
+                        <Button size="sm" onClick={handleSaveNewsItem} className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
+                          <Plus className="h-3.5 w-3.5 mr-1" /> {editingNews ? 'រក្សាទុកការកែប្រែ' : 'បង្ហោះព័ត៌មាន'}
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      {newsList.map((n) => (
+                        <div
+                          key={n.id}
+                          className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            {n.images[0] && (
+                              <img src={n.images[0]} alt="" className="w-12 h-12 rounded-lg object-cover shrink-0" />
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-bold text-xs text-slate-900 dark:text-white truncate">{n.title_km}</p>
+                              <p className="text-[10px] text-slate-400">
+                                {n.date_text_km} • {n.images.length} រូប
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex gap-2 shrink-0">
+                            <Button size="sm" variant="outline" onClick={() => openEditNewsForm(n)} className="h-8 px-2.5 text-xs">
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleDeleteNewsItem(n.id)}
+                              className="h-8 px-2.5 text-xs text-red-500"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
                           </div>
                         </div>
-                        <div className="flex gap-2 shrink-0">
-                          <Button size="sm" variant="outline" onClick={() => openEditNewsForm(n)} className="h-8 px-2.5 text-xs">
-                            <Edit2 className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleDeleteNewsItem(n.id)}
-                            className="h-8 px-2.5 text-xs text-red-500"
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex gap-2">
+                      <Input
+                        value={newBannerUrl}
+                        onChange={(e) => setNewBannerUrl(e.target.value)}
+                        placeholder="បញ្ចូល Link រូបភាព Banner (https://...)..."
+                        className="text-xs"
+                      />
+                      <Button onClick={handleAddBanner} className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shrink-0">
+                        <Plus className="h-4 w-4 mr-1" /> បន្ថែម Banner
+                      </Button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {banners.map((b) => (
+                        <div key={b.id} className="relative rounded-xl overflow-hidden border border-slate-700 h-32 group">
+                          <img src={b.image_url} alt="" className="w-full h-full object-cover" />
+                          <button
+                            onClick={() => handleDeleteBanner(b.id)}
+                            className="absolute top-2 right-2 bg-red-600 text-white p-1.5 rounded-full shadow-lg"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          </button>
                         </div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
-                </>
-              ) : (
-                <div className="space-y-4">
-                  <div className="flex gap-2">
-                    <Input
-                      value={newBannerUrl}
-                      onChange={(e) => setNewBannerUrl(e.target.value)}
-                      placeholder="បញ្ចូល Link រូបភាព Banner (https://...)..."
-                      className="text-xs"
-                    />
-                    <Button onClick={handleAddBanner} className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shrink-0">
-                      <Plus className="h-4 w-4 mr-1" /> បន្ថែម Banner
-                    </Button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {banners.map((b) => (
-                      <div key={b.id} className="relative rounded-xl overflow-hidden border border-slate-700 h-32 group">
-                        <img src={b.image_url} alt="" className="w-full h-full object-cover" />
-                        <button
-                          onClick={() => handleDeleteBanner(b.id)}
-                          className="absolute top-2 right-2 bg-red-600 text-white p-1.5 rounded-full shadow-lg"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

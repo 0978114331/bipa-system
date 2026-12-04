@@ -41,7 +41,8 @@ import {
   Check,
   DollarSign,
   Package,
-  CalendarClock
+  CalendarClock,
+  RefreshCw
 } from 'lucide-react';
 import { initialStudents, BipaStudent } from '@/pages/admin/StudentListPage';
 import { DutyScheduleUserView, DutyRosterAdminPanel } from '@/components/duty/DutyScheduleSystem';
@@ -439,6 +440,42 @@ export function Header() {
   const [systemNameKm, setSystemNameKm] = useState('មណ្ឌលនិស្សិត BIPA');
   const [systemNameEn, setSystemNameEn] = useState('BIPA Residence');
 
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [pullDistance, setPullDistance] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const pullStartYRef = useRef<number | null>(null);
+  const pullStartXRef = useRef<number | null>(null);
+  const pullActiveRef = useRef(false);
+  const pullDistanceRef = useRef(0);
+
+  useEffect(() => {
+    const checkScrollState = (e?: Event) => {
+      const target = e?.target as HTMLElement | null;
+      const targetScrollTop =
+        target && typeof target.scrollTop === 'number' && target.classList?.contains('bipa-single-overlay-box')
+          ? target.scrollTop
+          : 0;
+      const activeOverlay = document.getElementById('bipa-active-single-view');
+      const dashOverlay = document.getElementById('bipa-dashboard-scroll-container');
+      const desktopMain = document.querySelector('main') as HTMLElement | null;
+
+      const currentScroll = Math.max(
+        window.scrollY || 0,
+        document.documentElement.scrollTop || 0,
+        document.body.scrollTop || 0,
+        targetScrollTop,
+        activeOverlay?.scrollTop || 0,
+        dashOverlay?.scrollTop || 0,
+        desktopMain?.scrollTop || 0
+      );
+      setIsScrolled(currentScroll > 14);
+    };
+
+    checkScrollState();
+    window.addEventListener('scroll', checkScrollState, { passive: true, capture: true });
+    return () => window.removeEventListener('scroll', checkScrollState, { capture: true } as any);
+  }, [location.pathname, location.search]);
+
   useEffect(() => {
     let metaTheme = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
     if (!metaTheme) {
@@ -793,6 +830,148 @@ export function Header() {
     };
   }, [showScanner]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    if (!isTouchDevice) return;
+
+    const canStartPullAtTarget = (target: EventTarget | null) => {
+      if (
+        (window.scrollY ||
+          document.documentElement.scrollTop ||
+          document.body.scrollTop ||
+          0) > 2
+      ) {
+        return false;
+      }
+
+      const overlayEls = Array.from(
+        document.querySelectorAll(
+          '.bipa-single-overlay-box, #bipa-active-single-view, #bipa-dashboard-scroll-container'
+        )
+      ) as HTMLElement[];
+      for (const ov of overlayEls) {
+        if (ov.scrollTop > 2) return false;
+      }
+
+      let el = target as HTMLElement | null;
+      while (el && el !== document.body && el !== document.documentElement) {
+        if (el.getAttribute('role') === 'dialog') {
+          return false;
+        }
+        const style = window.getComputedStyle(el);
+        const z = parseInt(style.zIndex || '0', 10);
+        if (!isNaN(z) && z >= 150 && style.position === 'fixed') {
+          return false;
+        }
+        const oy = style.overflowY;
+        if (
+          (oy === 'auto' || oy === 'scroll') &&
+          el.scrollHeight > el.clientHeight + 2 &&
+          el.scrollTop > 2
+        ) {
+          return false;
+        }
+        el = el.parentElement;
+      }
+      return true;
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (showScanner || showAdminSecurityModal || isRefreshing) return;
+      if (e.touches.length !== 1) return;
+      if (!canStartPullAtTarget(e.target)) {
+        pullStartYRef.current = null;
+        pullStartXRef.current = null;
+        pullActiveRef.current = false;
+        return;
+      }
+      pullStartYRef.current = e.touches[0].clientY;
+      pullStartXRef.current = e.touches[0].clientX;
+      pullActiveRef.current = false;
+      pullDistanceRef.current = 0;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (
+        pullStartYRef.current === null ||
+        pullStartXRef.current === null ||
+        isRefreshing
+      ) {
+        return;
+      }
+      if (e.touches.length !== 1) return;
+
+      const dy = e.touches[0].clientY - pullStartYRef.current;
+      const dx = e.touches[0].clientX - pullStartXRef.current;
+
+      if (!pullActiveRef.current) {
+        if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) {
+          pullStartYRef.current = null;
+          pullStartXRef.current = null;
+          return;
+        }
+        if (dy > 10 && canStartPullAtTarget(e.target)) {
+          pullActiveRef.current = true;
+        }
+      }
+
+      if (pullActiveRef.current) {
+        if (dy <= 0) {
+          pullActiveRef.current = false;
+          pullDistanceRef.current = 0;
+          setPullDistance(0);
+          return;
+        }
+        if (e.cancelable) e.preventDefault();
+        const damped = Math.min(88, Math.round((dy - 10) * 0.45));
+        pullDistanceRef.current = damped;
+        setPullDistance(damped);
+      }
+    };
+
+    const finishPull = () => {
+      if (!pullActiveRef.current) {
+        pullStartYRef.current = null;
+        pullStartXRef.current = null;
+        return;
+      }
+      const finalDist = pullDistanceRef.current;
+      pullStartYRef.current = null;
+      pullStartXRef.current = null;
+      pullActiveRef.current = false;
+
+      if (finalDist >= 56) {
+        if (navigator.vibrate) {
+          try {
+            navigator.vibrate(18);
+          } catch {}
+        }
+        setIsRefreshing(true);
+        setPullDistance(56);
+        pullDistanceRef.current = 56;
+        setTimeout(() => {
+          window.location.reload();
+        }, 280);
+      } else {
+        pullDistanceRef.current = 0;
+        setPullDistance(0);
+      }
+    };
+
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    window.addEventListener('touchend', finishPull, { passive: true });
+    window.addEventListener('touchcancel', finishPull, { passive: true });
+
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', finishPull);
+      window.removeEventListener('touchcancel', finishPull);
+    };
+  }, [showScanner, showAdminSecurityModal, isRefreshing]);
+
   const mainNavItems = [
     { key: 'nav.home', path: '/', icon: Home, labelKm: 'ផ្ទះ', labelEn: 'Home' },
     { key: 'nav.attendance', path: '/attendance', icon: UserCheck, labelKm: 'វត្តមាន', labelEn: 'Attendance' },
@@ -1057,6 +1236,7 @@ export function Header() {
           height: auto !important;
           overflow-x: hidden !important;
           overflow-y: auto !important;
+          overscroll-behavior-y: auto !important;
           touch-action: pan-x pan-y !important;
           -webkit-overflow-scrolling: touch !important;
           -webkit-tap-highlight-color: transparent;
@@ -1070,6 +1250,7 @@ export function Header() {
           height: auto !important;
           overflow-x: clip !important;
           overflow-y: visible !important;
+          overscroll-behavior-y: auto !important;
           touch-action: pan-x pan-y !important;
           -webkit-overflow-scrolling: touch !important;
         }
@@ -1156,6 +1337,42 @@ export function Header() {
             : ''
         }
       `}</style>
+
+      {(pullDistance > 4 || isRefreshing) && (
+        <div
+          className="fixed left-1/2 -translate-x-1/2 pointer-events-none flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#091224]/85 backdrop-blur-xl border border-white/15 text-white shadow-[0_10px_28px_rgba(2,8,23,0.55)] font-khmer text-[11px] transition-opacity duration-150"
+          style={{
+            zIndex: 135,
+            top: `calc(env(safe-area-inset-top) + ${Math.min(74, 16 + pullDistance * 0.72)}px)`,
+            opacity: isRefreshing ? 1 : Math.min(1, pullDistance / 36)
+          }}
+        >
+          <RefreshCw
+            className={cn(
+              'h-3.5 w-3.5 text-blue-400 transition-transform duration-150',
+              isRefreshing ? 'animate-spin' : ''
+            )}
+            style={
+              !isRefreshing
+                ? { transform: `rotate(${Math.min(360, pullDistance * 5)}deg)` }
+                : undefined
+            }
+          />
+          <span>
+            {isRefreshing
+              ? lang === 'km'
+                ? ''
+                : ''
+              : pullDistance >= 56
+              ? lang === 'km'
+                ? ''
+                : ''
+              : lang === 'km'
+              ? ''
+              : ''}
+          </span>
+        </div>
+      )}
 
       {showScanner && (
         <div
@@ -1275,15 +1492,31 @@ export function Header() {
       {!isDashboardOverlay && (
         <>
           <header
-            className="fixed top-0 left-0 right-0 w-full bg-[#091224]/95 backdrop-blur-md text-white shadow-[0_4px_20px_rgba(4,12,29,0.45)] border-b border-slate-800/80 m-0 pt-[env(safe-area-inset-top)] transition-colors"
+            className={cn(
+              'fixed top-0 left-0 right-0 w-full text-white m-0 pt-[env(safe-area-inset-top)] transition-all duration-300',
+              isScrolled ? 'pointer-events-none' : ''
+            )}
             style={{ zIndex: 110 }}
           >
-            <div className="w-full max-w-7xl mx-auto px-3 sm:px-6">
+            <div
+              aria-hidden="true"
+              className={cn(
+                'absolute inset-0 bg-[#091224]/95 backdrop-blur-md shadow-[0_4px_20px_rgba(4,12,29,0.45)] border-b border-slate-800/80 transition-all duration-300 ease-out pointer-events-none',
+                isScrolled ? '-translate-y-full opacity-0' : 'translate-y-0 opacity-100'
+              )}
+            />
+
+            <div className="relative z-10 w-full max-w-7xl mx-auto px-3 sm:px-6">
               <div className="flex items-center justify-between gap-2 h-14 sm:h-16">
                 <button
                   type="button"
                   onClick={() => navigate('/')}
-                  className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 text-left group"
+                  className={cn(
+                    'pointer-events-auto flex items-center gap-2 sm:gap-2.5 min-w-0 max-w-[calc(100%-3.25rem)] md:max-w-none text-left group transition-all duration-300',
+                    isScrolled
+                      ? 'bg-[#091224]/65 backdrop-blur-xl border border-white/15 rounded-full py-1 pl-1.5 pr-3.5 shadow-[0_10px_28px_rgba(2,8,23,0.5)]'
+                      : 'py-1'
+                  )}
                 >
                   <div className="flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden shrink-0 bg-white ring-2 ring-blue-500/35 shadow-xs">
                     {systemLogoUrl ? (
@@ -1301,7 +1534,12 @@ export function Header() {
                   </div>
                 </button>
 
-                <div className="hidden md:flex items-center bg-[#1e293b]/90 rounded-full px-2 py-1 shadow-inner border border-slate-700/60">
+                <div
+                  className={cn(
+                    'pointer-events-auto hidden md:flex items-center bg-[#1e293b]/90 rounded-full px-2 py-1 shadow-inner border border-slate-700/60 transition-all duration-300',
+                    isScrolled ? 'backdrop-blur-xl shadow-[0_10px_28px_rgba(2,8,23,0.5)] border-white/15' : ''
+                  )}
+                >
                   {mainNavItems.map((item) => (
                     <button
                       key={item.path}
@@ -1348,12 +1586,22 @@ export function Header() {
                   </DropdownMenu>
                 </div>
 
-                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                  <div className="flex items-center md:mr-2 md:border-r border-slate-700/80 md:pr-4">
+                <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+                  <div
+                    className={cn(
+                      'flex items-center md:mr-2 md:pr-4 transition-all duration-300',
+                      isScrolled ? '' : 'md:border-r border-slate-700/80'
+                    )}
+                  >
                     <Button
                       onClick={() => setShowScanner(true)}
                       aria-label="Scan QR"
-                      className="bg-gradient-to-br from-[#3b82f6] to-[#2563eb] hover:from-[#2563eb] hover:to-[#1d4ed8] text-white rounded-xl shadow-[0_2px_12px_rgba(37,99,235,0.45)] border border-blue-400/25 w-9 h-9 sm:w-10 sm:h-10 p-0 flex items-center justify-center transition-transform active:scale-95 shrink-0"
+                      className={cn(
+                        'bg-gradient-to-br from-[#3b82f6] to-[#2563eb] hover:from-[#2563eb] hover:to-[#1d4ed8] text-white rounded-xl border border-blue-400/25 w-9 h-9 sm:w-10 sm:h-10 p-0 flex items-center justify-center transition-all active:scale-95 shrink-0',
+                        isScrolled
+                          ? 'shadow-[0_10px_28px_rgba(37,99,235,0.55)] ring-1 ring-white/25'
+                          : 'shadow-[0_2px_12px_rgba(37,99,235,0.45)]'
+                      )}
                     >
                       <QrCode className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
                     </Button>
@@ -1362,7 +1610,15 @@ export function Header() {
                   {user ? (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" className="hidden md:flex text-white hover:bg-slate-800 gap-2 px-2 h-10 rounded-xl">
+                        <Button
+                          variant="ghost"
+                          className={cn(
+                            'hidden md:flex text-white hover:bg-slate-800 gap-2 px-2 h-10 rounded-xl transition-all duration-300',
+                            isScrolled
+                              ? 'bg-[#091224]/65 backdrop-blur-xl border border-white/15 rounded-full px-3 shadow-[0_10px_28px_rgba(2,8,23,0.5)]'
+                              : ''
+                          )}
+                        >
                           <Avatar className="h-8 w-8 border border-slate-600">
                             <AvatarImage src={profile?.avatar_url ? profile.avatar_url : undefined} />
                             <AvatarFallback className="bg-[#eab308] text-[#0f172a] text-xs">
@@ -1444,7 +1700,14 @@ export function Header() {
                       </DropdownMenuContent>
                     </DropdownMenu>
                   ) : (
-                    <div className="hidden md:flex items-center gap-2 font-khmer">
+                    <div
+                      className={cn(
+                        'hidden md:flex items-center gap-2 font-khmer transition-all duration-300',
+                        isScrolled
+                          ? 'bg-[#091224]/65 backdrop-blur-xl border border-white/15 rounded-full px-2.5 py-1 shadow-[0_10px_28px_rgba(2,8,23,0.5)]'
+                          : ''
+                      )}
+                    >
                       <Button variant="ghost" size="sm" onClick={() => navigate('/signin')} className="text-white hover:bg-white/10 text-xs">
                         <LogIn className="h-3.5 w-3.5 mr-1.5" />
                         {t('nav.signIn')}
@@ -1464,7 +1727,7 @@ export function Header() {
       )}
 
       <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-[#091224]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/90 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] px-2 shadow-[0_-6px_20px_rgba(0,0,0,0.12)] font-khmer"
+        className="md:hidden fixed left-3 right-3 bottom-[max(0.65rem,env(safe-area-inset-bottom))] max-w-md mx-auto rounded-[26px] bg-white/75 dark:bg-[#091224]/70 backdrop-blur-xl border border-slate-200/75 dark:border-white/15 px-2 py-1.5 shadow-[0_14px_38px_rgba(2,8,23,0.48),0_4px_14px_rgba(59,130,246,0.18)] font-khmer transition-all duration-300"
         style={{ zIndex: 110 }}
       >
         <div className="grid grid-cols-5 items-end gap-0.5 max-w-md mx-auto">
@@ -1555,7 +1818,7 @@ export function Header() {
         <div
           id="bipa-dashboard-scroll-container"
           style={{ zIndex: 88, WebkitOverflowScrolling: 'touch' }}
-          className="bipa-single-overlay-box fixed top-0 bottom-[60px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto scrollbar-thin"
+          className="bipa-single-overlay-box fixed top-0 bottom-[80px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto scrollbar-thin"
         >
           <StudentPersonalDashboard />
         </div>
@@ -1566,7 +1829,7 @@ export function Header() {
           id="bipa-active-single-view"
           style={{ zIndex: 88, WebkitOverflowScrolling: 'touch' }}
           className={cn(
-            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[60px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
+            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[80px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
             isAdmin && location.pathname.startsWith('/admin') ? 'lg:left-64' : ''
           )}
         >
@@ -1585,7 +1848,7 @@ export function Header() {
           id="bipa-active-single-view"
           style={{ zIndex: 88, WebkitOverflowScrolling: 'touch' }}
           className={cn(
-            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[60px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
+            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[80px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
             isAdmin && location.pathname.startsWith('/admin') ? 'lg:left-64' : ''
           )}
         >
@@ -1604,7 +1867,7 @@ export function Header() {
           id="bipa-active-single-view"
           style={{ zIndex: 88, WebkitOverflowScrolling: 'touch' }}
           className={cn(
-            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[60px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
+            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[80px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
             isAdmin && location.pathname.startsWith('/admin') ? 'lg:left-64' : ''
           )}
         >
@@ -1623,7 +1886,7 @@ export function Header() {
           id="bipa-active-single-view"
           style={{ zIndex: 88, WebkitOverflowScrolling: 'touch' }}
           className={cn(
-            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[60px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
+            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[80px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
             isAdmin && location.pathname.startsWith('/admin') ? 'lg:left-64' : ''
           )}
         >
@@ -1644,7 +1907,7 @@ export function Header() {
           id="bipa-active-single-view"
           style={{ zIndex: 88, WebkitOverflowScrolling: 'touch' }}
           className={cn(
-            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[60px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
+            'bipa-single-overlay-box fixed top-14 sm:top-16 bottom-[80px] md:bottom-0 left-0 right-0 z-40 overflow-y-auto p-3 sm:p-6 scrollbar-thin',
             isAdmin && location.pathname.startsWith('/admin') ? 'lg:left-64' : ''
           )}
         >

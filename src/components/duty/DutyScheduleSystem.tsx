@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -720,132 +721,137 @@ export function DutyScheduleUserView({
         })}
       </div>
 
-      {selectedGroupModal && (
-        <div
-          onClick={() => setSelectedGroupModal(null)}
-          className="fixed inset-0 z-[200] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 font-khmer animate-in fade-in duration-200"
-        >
+      {selectedGroupModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-md bg-white dark:bg-[#162033] border border-slate-200 dark:border-slate-700 rounded-3xl overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200 max-h-[84dvh] flex flex-col"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setSelectedGroupModal(null)}
+            className="fixed inset-0 z-[220] bg-black/75 backdrop-blur-sm flex items-center justify-center px-3 sm:px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] font-khmer animate-in fade-in duration-200"
           >
             <div
-              className={cn(
-                'p-4 sm:p-5 text-white bg-gradient-to-r flex items-center justify-between gap-3 shrink-0',
-                selectedGroupModal.group.color || 'from-blue-600 to-indigo-600'
-              )}
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-md bg-white dark:bg-[#162033] border border-slate-200 dark:border-slate-700 rounded-3xl overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200 max-h-[85dvh] flex flex-col"
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <div
-                  style={{
-                    width: '52px',
-                    height: '52px',
-                    minWidth: '52px',
-                    minHeight: '52px',
-                    maxWidth: '52px',
-                    maxHeight: '52px'
-                  }}
-                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white/20 border-2 border-white flex items-center justify-center text-lg font-black overflow-hidden shrink-0 shadow-md"
-                >
-                  {selectedGroupModal.group.leaderAvatar ? (
-                    <img
-                      src={selectedGroupModal.group.leaderAvatar}
-                      alt={selectedGroupModal.group.leaderNameKm}
-                      style={{ width: '52px', height: '52px', objectFit: 'cover' }}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span>{selectedGroupModal.group.leaderNameKm.charAt(0)}</span>
-                  )}
-                </div>
-
-                <div className="min-w-0">
-                  <Badge className="bg-black/30 hover:bg-black/30 text-white border-0 text-[10px] font-extrabold mb-1 px-2.5 py-0.5">
-                    {selectedGroupModal.group.nameKm} • សមាជិក {selectedGroupModal.group.members.length} នាក់
-                  </Badge>
-                  <h3 className="text-sm sm:text-base font-black leading-tight truncate">
-                    ប្រធានក្រុម៖ {selectedGroupModal.group.leaderNameKm}
-                  </h3>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setSelectedGroupModal(null)}
-                className="w-8 h-8 rounded-full bg-black/25 hover:bg-black/40 flex items-center justify-center text-white shrink-0 transition-colors"
+              <div
+                className={cn(
+                  'p-4 sm:p-5 text-white bg-gradient-to-r flex items-center justify-between gap-3 shrink-0',
+                  selectedGroupModal.group.color || 'from-blue-600 to-indigo-600'
+                )}
               >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="p-4 sm:p-5 overflow-y-auto space-y-4 scrollbar-thin flex-1">
-              {selectedGroupModal.task ? (
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 space-y-2">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                      វេន{currentDayObj?.dayNameKm}៖
-                    </span>
-                    <Badge className={cn('text-[11px] font-extrabold border', selectedGroupModal.task.badgeColor)}>
-                      {selectedGroupModal.task.code} - {selectedGroupModal.task.shortKm}
-                    </Badge>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    style={{
+                      width: '52px',
+                      height: '52px',
+                      minWidth: '52px',
+                      minHeight: '52px',
+                      maxWidth: '52px',
+                      maxHeight: '52px'
+                    }}
+                    className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white/20 border-2 border-white flex items-center justify-center text-lg font-black overflow-hidden shrink-0 shadow-md"
+                  >
+                    {selectedGroupModal.group.leaderAvatar ? (
+                      <img
+                        src={selectedGroupModal.group.leaderAvatar}
+                        alt={selectedGroupModal.group.leaderNameKm}
+                        style={{ width: '52px', height: '52px', objectFit: 'cover' }}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span>{selectedGroupModal.group.leaderNameKm.charAt(0)}</span>
+                    )}
                   </div>
-                  <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300 pl-4 list-disc">
-                    {selectedGroupModal.task.bulletsKm.map((item, idx) => (
-                      <li key={idx} className="leading-relaxed">
-                        {item}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : (
-                <div className="p-3 rounded-2xl bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 text-center text-xs font-bold text-slate-500">
-                  គ្មានវេនកិច្ចការសម្រាប់{currentDayObj?.dayNameKm}ទេ
-                </div>
-              )}
 
-              <div>
-                <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2">
-                  តារាងឈ្មោះសមាជិកក្នុង{selectedGroupModal.group.nameKm} ({selectedGroupModal.group.members.length} នាក់)
-                </h4>
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden divide-y divide-slate-200/70 dark:divide-slate-800">
-                  {selectedGroupModal.group.members.map((memberName, idx) => (
-                    <div
-                      key={idx}
-                      className={cn(
-                        'px-3.5 py-2.5 flex items-center justify-between text-xs sm:text-sm',
-                        idx === 0
-                          ? 'bg-amber-500/10 font-black text-amber-700 dark:text-amber-400'
-                          : 'bg-white dark:bg-[#0f172a] text-slate-800 dark:text-slate-200 font-semibold'
-                      )}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-extrabold flex items-center justify-center shrink-0">
-                          {idx + 1}
-                        </span>
-                        <span className="truncate">{memberName}</span>
-                      </div>
-                      {idx === 0 && (
-                        <Badge className="bg-amber-500 hover:bg-amber-500 text-slate-950 text-[10px] font-extrabold shrink-0 ml-2">
-                          ប្រធានក្រុម
-                        </Badge>
-                      )}
+                  <div className="min-w-0">
+                    <Badge className="bg-black/30 hover:bg-black/30 text-white border-0 text-[10px] font-extrabold mb-1 px-2.5 py-0.5">
+                      {selectedGroupModal.group.nameKm} • សមាជិក {selectedGroupModal.group.members.length} នាក់
+                    </Badge>
+                    <h3 className="text-sm sm:text-base font-black leading-tight truncate">
+                      ប្រធានក្រុម៖ {selectedGroupModal.group.leaderNameKm}
+                    </h3>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedGroupModal(null)}
+                  className="w-8 h-8 rounded-full bg-black/25 hover:bg-black/40 flex items-center justify-center text-white shrink-0 transition-colors"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 overflow-y-auto space-y-4 scrollbar-thin flex-1">
+                {selectedGroupModal.task ? (
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                        វេន{currentDayObj?.dayNameKm}៖
+                      </span>
+                      <Badge className={cn('text-[11px] font-extrabold border', selectedGroupModal.task.badgeColor)}>
+                        {selectedGroupModal.task.code} - {selectedGroupModal.task.shortKm}
+                      </Badge>
                     </div>
-                  ))}
+                    <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300 pl-4 list-disc">
+                      {selectedGroupModal.task.bulletsKm.map((item, idx) => (
+                        <li key={idx} className="leading-relaxed">
+                          {item}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 text-center text-xs font-bold text-slate-500">
+                    គ្មានវេនកិច្ចការសម្រាប់{currentDayObj?.dayNameKm}ទេ
+                  </div>
+                )}
+
+                <div>
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2">
+                    តារាងឈ្មោះសមាជិកក្នុង{selectedGroupModal.group.nameKm} ({selectedGroupModal.group.members.length} នាក់)
+                  </h4>
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden divide-y divide-slate-200/70 dark:divide-slate-800">
+                    {selectedGroupModal.group.members.map((memberName, idx) => (
+                      <div
+                        key={idx}
+                        className={cn(
+                          'px-3.5 py-2.5 flex items-center justify-between text-xs sm:text-sm',
+                          idx === 0
+                            ? 'bg-amber-500/10 font-black text-amber-700 dark:text-amber-400'
+                            : 'bg-white dark:bg-[#0f172a] text-slate-800 dark:text-slate-200 font-semibold'
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-extrabold flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span className="truncate">{memberName}</span>
+                        </div>
+                        {idx === 0 && (
+                          <Badge className="bg-amber-500 hover:bg-amber-500 text-slate-950 text-[10px] font-extrabold shrink-0 ml-2">
+                            ប្រធានក្រុម
+                          </Badge>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0f172a] flex justify-end shrink-0">
-              <Button
-                onClick={() => setSelectedGroupModal(null)}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl px-6 h-9"
-              >
-                បិទផ្ទាំង
-              </Button>
+              <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0f172a] flex justify-end shrink-0">
+                <Button
+                  onClick={() => setSelectedGroupModal(null)}
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl px-6 h-9"
+                >
+                  បិទផ្ទាំង
+                </Button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
