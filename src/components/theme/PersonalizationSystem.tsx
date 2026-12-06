@@ -1239,36 +1239,30 @@ export function BipaThemeAndFestivalRuntime() {
       min-height: 100dvh;
     }
 
-    /* Fix iOS Safari milky-white foggy header blur band & harmonize top fade */
+    /* Pure Transparent Floating Header (Logo, App Name, QR Camera) - NO blur/tint/cut across iOS & Android */
     header.fixed.top-0 {
+      background: transparent !important;
+      background-color: transparent !important;
+      background-image: none !important;
       -webkit-backdrop-filter: none !important;
       backdrop-filter: none !important;
+      border: none !important;
       border-bottom: none !important;
       box-shadow: none !important;
-      transition: background 0.3s ease !important;
     }
 
-    html.dark header.fixed.top-0 {
-      background: linear-gradient(
-        180deg,
-        rgba(6, 13, 28, 0.78) 0%,
-        rgba(6, 13, 28, 0.36) 65%,
-        rgba(6, 13, 28, 0) 100%
-      ) !important;
-    }
-
-    html:not(.dark) header.fixed.top-0 {
-      background: linear-gradient(
-        180deg,
-        rgba(248, 250, 252, 0.86) 0%,
-        rgba(248, 250, 252, 0.44) 65%,
-        rgba(248, 250, 252, 0) 100%
-      ) !important;
+    html.dark header.fixed.top-0 .font-moul-kh {
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55) !important;
     }
 
     html:not(.dark) header.fixed.top-0 span,
     html:not(.dark) header.fixed.top-0 a {
       color: #0f172a;
+    }
+
+    html:not(.dark) header.fixed.top-0 .font-moul-kh {
+      color: #0f172a !important;
+      text-shadow: 0 1px 6px rgba(255, 255, 255, 0.85) !important;
     }
 
     /* Keep #bipa-active-single-view (Leave, Duty, Payment, Rice, Expense) strictly BELOW Header & ABOVE Bottom Dock */
