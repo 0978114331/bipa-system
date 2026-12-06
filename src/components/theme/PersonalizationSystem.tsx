@@ -142,6 +142,14 @@ function normalizeImageUrl(url?: string): string {
   return raw;
 }
 
+function escapeHtmlAttr(val: string): string {
+  return String(val)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 function setBootAppLock(locked: boolean) {
   if (typeof document === 'undefined') return;
   const existing = document.getElementById(BIPA_BOOT_LOCK_STYLE_ID);
@@ -985,7 +993,7 @@ function BipaThemePickerSheet({
 }
 
 /* ============================================================================
- * 3. GLOBAL THEME, CRYSTAL GLASS CARDS, IOS HEADER FIX & SPLASH RUNTIME
+ * 3. GLOBAL THEME, CRYSTAL GLASS CARDS, ZERO-BLUR HEADER & SPLASH RUNTIME
  * ============================================================================ */
 export function BipaThemeAndFestivalRuntime() {
   const { user } = useAuth();
@@ -1153,6 +1161,84 @@ export function BipaThemeAndFestivalRuntime() {
     html.setAttribute('data-bipa-card-style', effectiveCardStyle);
   }, [effectiveMode, effectiveCardStyle, selectedTheme.bgColor, userPref.fontScale, setTheme]);
 
+  const bgIsPureWhite = !normalizedBgUrl && effectiveMode === 'light';
+  const showBgImage = Boolean(normalizedBgUrl) && !bgImgError;
+  const isGlass = effectiveCardStyle === 'glass';
+
+  // Mirror exact top-slice of active Background inside Header (zero blur, clean cut-off on scroll)
+  useEffect(() => {
+    const baseBgColor =
+      effectiveMode === 'light'
+        ? selectedTheme.bgColor || '#f8fafc'
+        : selectedTheme.bgColor || '#091224';
+    const overlayTint =
+      effectiveMode === 'light'
+        ? `rgba(255, 255, 255, ${
+            showBgImage ? Math.min(0.65, selectedTheme.overlayOpacity ?? 0.18) : 0
+          })`
+        : `rgba(4, 12, 29, ${selectedTheme.overlayOpacity ?? 0.34})`;
+    const topVignette =
+      effectiveMode === 'light'
+        ? 'linear-gradient(180deg, rgba(248,250,252,0.45) 0%, rgba(248,250,252,0.10) 100%)'
+        : 'linear-gradient(180deg, rgba(6,13,28,0.45) 0%, rgba(6,13,28,0.12) 100%)';
+
+    const buildMaskHtml = () => `
+      <div style="position:absolute;top:0;left:0;width:100%;height:100vh;height:100dvh;background-color:${escapeHtmlAttr(
+        baseBgColor
+      )};">
+        ${
+          showBgImage
+            ? `<img src="${escapeHtmlAttr(
+                normalizedBgUrl
+              )}" alt="" style="width:100%;height:100%;object-fit:cover;object-position:center;display:block;" />`
+            : bgIsPureWhite
+            ? `<div style="width:100%;height:100%;background:linear-gradient(180deg,#ffffff 0%,#f8fafc 50%,#eef2f7 100%);"></div>`
+            : ''
+        }
+        <div style="position:absolute;inset:0;background-color:${overlayTint};"></div>
+        <div style="position:absolute;inset:0;background:${topVignette};"></div>
+      </div>
+    `;
+
+    const syncHeaderBgMask = () => {
+      const headerEl = document.querySelector('header.fixed.top-0') as HTMLElement | null;
+      if (!headerEl) return;
+
+      let mask = document.getElementById('bipa-header-bg-mask') as HTMLDivElement | null;
+      if (!mask || mask.parentElement !== headerEl) {
+        if (mask && mask.parentElement) mask.parentElement.removeChild(mask);
+        mask = document.createElement('div');
+        mask.id = 'bipa-header-bg-mask';
+        mask.style.cssText =
+          'position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1;';
+        headerEl.insertBefore(mask, headerEl.firstChild);
+      }
+      mask.innerHTML = buildMaskHtml();
+    };
+
+    syncHeaderBgMask();
+
+    const observer = new MutationObserver(() => {
+      const headerEl = document.querySelector('header.fixed.top-0');
+      const mask = document.getElementById('bipa-header-bg-mask');
+      if (headerEl && (!mask || mask.parentElement !== headerEl)) {
+        syncHeaderBgMask();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [
+    effectiveMode,
+    selectedTheme.bgColor,
+    selectedTheme.overlayOpacity,
+    normalizedBgUrl,
+    showBgImage,
+    bgIsPureWhite
+  ]);
+
   // Inject prominent "ប្តូររូបរាង App & ទំហំអក្សរ" row inside គ្រប់គ្រង (/dashboard) App Settings card
   useEffect(() => {
     const injectDashboardRow = () => {
@@ -1216,10 +1302,6 @@ export function BipaThemeAndFestivalRuntime() {
     saveUserPersonalization(next, user?.id);
   };
 
-  const bgIsPureWhite = !normalizedBgUrl && effectiveMode === 'light';
-  const showBgImage = Boolean(normalizedBgUrl) && !bgImgError;
-  const isGlass = effectiveCardStyle === 'glass';
-
   const dynamicCss = `
     /* Hide duplicate legacy Header #bipa-master-bg so selected wallpaper always dominates */
     #bipa-master-bg {
@@ -1228,87 +1310,74 @@ export function BipaThemeAndFestivalRuntime() {
       pointer-events: none !important;
     }
 
-    body {
+    html body,
+    html body #root,
+    html body #root > div.min-h-screen,
+    html body #root main,
+    html body #root main > div.min-h-screen {
       background: transparent !important;
+      background-color: transparent !important;
     }
 
-    #root {
+    html body #root {
       position: relative !important;
       z-index: 1 !important;
-      background: transparent !important;
       min-height: 100dvh;
     }
 
-    /* Pure Transparent Floating Header (Logo, App Name, QR Camera) - NO blur/tint/cut across iOS & Android */
-    header.fixed.top-0 {
+    /* Keep <main> scroll 100% native on iOS/Android/Desktop while avoiding modal z-index trap */
+    html body #root main {
+      z-index: auto !important;
+    }
+
+    /* Zero-blur fixed Header backed by pixel-aligned #bipa-header-bg-mask (cleanly clips scrolling content below Header) */
+    html body header.fixed.top-0 {
+      --tw-backdrop-blur: initial !important;
+      --tw-backdrop-brightness: initial !important;
+      --tw-backdrop-contrast: initial !important;
+      --tw-backdrop-saturate: initial !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
       background: transparent !important;
       background-color: transparent !important;
       background-image: none !important;
-      -webkit-backdrop-filter: none !important;
-      backdrop-filter: none !important;
-      border: none !important;
       border-bottom: none !important;
-      box-shadow: none !important;
+      transform: translate3d(0, 0, 0);
+      will-change: transform;
     }
 
-    html.dark header.fixed.top-0 .font-moul-kh {
-      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55) !important;
+    html.dark body header.fixed.top-0 {
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.14) !important;
     }
 
-    html:not(.dark) header.fixed.top-0 span,
-    html:not(.dark) header.fixed.top-0 a {
+    html:not(.dark) body header.fixed.top-0 {
+      box-shadow: 0 1px 0 rgba(15, 23, 42, 0.07), 0 4px 14px rgba(15, 23, 42, 0.05) !important;
+    }
+
+    html.dark body header.fixed.top-0 .font-moul-kh {
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+    }
+
+    html:not(.dark) body header.fixed.top-0 .font-moul-kh,
+    html:not(.dark) body header.fixed.top-0 span,
+    html:not(.dark) body header.fixed.top-0 a {
       color: #0f172a;
+      text-shadow: 0 1px 4px rgba(255, 255, 255, 0.85);
     }
 
-    html:not(.dark) header.fixed.top-0 .font-moul-kh {
-      color: #0f172a !important;
-      text-shadow: 0 1px 6px rgba(255, 255, 255, 0.85) !important;
-    }
-
-    /* Keep #bipa-active-single-view (Leave, Duty, Payment, Rice, Expense) strictly BELOW Header & ABOVE Bottom Dock */
+    /* Ensure single-view overlays (Leave, Duties, Payments, Rice) sit cleanly below Header on iOS notch */
     #bipa-active-single-view.bipa-single-overlay-box {
       top: calc(3.5rem + env(safe-area-inset-top) + 6px) !important;
       bottom: calc(66px + env(safe-area-inset-bottom)) !important;
-      padding-top: 0.35rem !important;
     }
-
     @media (min-width: 640px) {
       #bipa-active-single-view.bipa-single-overlay-box {
         top: calc(4rem + env(safe-area-inset-top) + 6px) !important;
       }
     }
-
     @media (min-width: 768px) {
       #bipa-active-single-view.bipa-single-overlay-box {
         bottom: 0 !important;
-      }
-    }
-
-    /* Mobile Safe Viewport Clipping so Attendance Map, About & Home NEVER slide behind Header */
-    @media (max-width: 767px) {
-      html:not([data-bipa-splash-open="true"]) body:has(header.fixed.top-0) div.min-h-screen.flex.flex-col:not(:has(#bipa-dashboard-scroll-container)) {
-        height: 100dvh !important;
-        min-height: 100dvh !important;
-        max-height: 100dvh !important;
-        overflow: hidden !important;
-      }
-
-      html:not([data-bipa-splash-open="true"]) body:has(header.fixed.top-0) div.min-h-screen.flex.flex-col > div.flex.flex-1 {
-        min-height: 0 !important;
-        overflow: hidden !important;
-      }
-
-      html:not([data-bipa-splash-open="true"]) body:has(header.fixed.top-0) div.min-h-screen.flex.flex-col main {
-        position: relative !important;
-        z-index: auto !important;
-        flex: 1 1 0% !important;
-        min-height: 0 !important;
-        height: auto !important;
-        overflow-y: auto !important;
-        overflow-x: hidden !important;
-        -webkit-overflow-scrolling: touch !important;
-        padding-top: 0.25rem !important;
-        padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)) !important;
       }
     }
 
@@ -1346,7 +1415,7 @@ export function BipaThemeAndFestivalRuntime() {
       isGlass
         ? `
     /* =====================================================================
-     * CRYSTAL FROSTED GLASS (មុខងារសំខាន់ៗ + Content Cards across Dark & Light)
+     * CRYSTAL FROSTED GLASS (មុខងារសំខាន់ៗ + Content Cards + Overlays)
      * ===================================================================== */
     /* 1. HomePage "មុខងារសំខាន់ៗ" Horizontal Feature Cards */
     html.dark main section .flex.overflow-x-auto > div.bg-gradient-to-br {
@@ -1424,7 +1493,7 @@ export function BipaThemeAndFestivalRuntime() {
       color: ${effectiveMode === 'light' ? '#be123c' : '#fda4af'} !important;
     }
 
-    /* 2. News Grid Cards, About/Contact/Residence, Attendance, Leave, Duty & Dashboard Cards (Same Balanced Glass) */
+    /* 2. News Grid Cards, Public Content Cards, Overlay Cards & Dashboard Cards */
     html.dark main .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span),
     html.dark main .bg-white\\/90,
     html.dark main .bg-white\\/95,
@@ -1435,14 +1504,13 @@ export function BipaThemeAndFestivalRuntime() {
     html.dark main .dark\\:bg-\\[\\#162033\\]\\/90,
     html.dark main .dark\\:bg-\\[\\#162033\\]\\/70,
     html.dark main .dark\\:bg-\\[\\#162033\\]\\/80,
-    html.dark main .dark\\:bg-\\[\\#1e293b\\]:not(button):not(input),
-    html.dark main .dark\\:bg-\\[\\#1e293b\\]\\/90,
     html.dark main .bg-card,
-    html.dark #bipa-active-single-view .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span):not(.rounded-full),
+    html.dark #bipa-active-single-view .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span),
     html.dark #bipa-active-single-view .bg-white\\/90,
+    html.dark #bipa-active-single-view .bg-white\\/95,
+    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#161f33\\],
     html.dark #bipa-active-single-view .dark\\:bg-\\[\\#162033\\],
     html.dark #bipa-active-single-view .dark\\:bg-\\[\\#162033\\]\\/90,
-    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#1e293b\\],
     html.dark #bipa-active-single-view .bg-card,
     html.dark #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/55,
     html.dark #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/60,
@@ -1460,8 +1528,9 @@ export function BipaThemeAndFestivalRuntime() {
     html:not(.dark) main .bg-white\\/80,
     html:not(.dark) main .bg-white\\/70,
     html:not(.dark) main .bg-card,
-    html:not(.dark) #bipa-active-single-view .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span):not(.rounded-full),
+    html:not(.dark) #bipa-active-single-view .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span),
     html:not(.dark) #bipa-active-single-view .bg-white\\/90,
+    html:not(.dark) #bipa-active-single-view .bg-white\\/95,
     html:not(.dark) #bipa-active-single-view .bg-card,
     html:not(.dark) #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/55,
     html:not(.dark) #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/60,
@@ -1473,22 +1542,19 @@ export function BipaThemeAndFestivalRuntime() {
       box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.90) !important;
     }
 
-    /* Subtle matching translucent inner boxes & inputs inside frosted cards (never harsh/bright) */
-    html.dark #bipa-active-single-view .bg-slate-50:not(.bg-blue-600),
-    html.dark #bipa-active-single-view .bg-slate-100:not(.bg-blue-600),
-    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#0f172a\\]:not(.bg-blue-600),
-    html.dark main .bg-slate-50:not(button):not(a),
-    html.dark main .dark\\:bg-\\[\\#0f172a\\]:not(button):not(a),
-    html.dark main input.dark\\:bg-\\[\\#1e293b\\] {
+    /* Subtle balanced inner fields/inputs inside overlay modules (Leave, Duty, Payment, Rice) */
+    html.dark #bipa-active-single-view .bg-slate-50,
+    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#0f172a\\],
+    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#0f172a\\]\\/70,
+    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#0f172a\\]\\/80 {
       background-color: rgba(8, 18, 38, 0.28) !important;
-      border-color: rgba(255, 255, 255, 0.14) !important;
+      border-color: rgba(255, 255, 255, 0.16) !important;
     }
 
-    html:not(.dark) #bipa-active-single-view .bg-slate-50:not(.bg-blue-600),
-    html:not(.dark) #bipa-active-single-view .bg-slate-100:not(.bg-blue-600),
-    html:not(.dark) main .bg-slate-50:not(button):not(a) {
+    html:not(.dark) #bipa-active-single-view .bg-slate-50,
+    html:not(.dark) #bipa-active-single-view .bg-slate-100 {
       background-color: rgba(255, 255, 255, 0.45) !important;
-      border-color: rgba(148, 163, 184, 0.32) !important;
+      border-color: rgba(255, 255, 255, 0.68) !important;
     }
 
     /* Inner media placeholders & image holders stay neat inside frosted news cards */
@@ -1521,9 +1587,9 @@ export function BipaThemeAndFestivalRuntime() {
     html.dark main .dark\\:bg-\\[\\#162033\\],
     html.dark main .dark\\:bg-\\[\\#162033\\]\\/90,
     html.dark main .dark\\:bg-\\[\\#162033\\]\\/70,
-    html.dark main .dark\\:bg-\\[\\#1e293b\\]:not(button):not(input),
+    html.dark #bipa-active-single-view .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span),
+    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#161f33\\],
     html.dark #bipa-active-single-view .dark\\:bg-\\[\\#162033\\],
-    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#1e293b\\],
     html.dark #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/55 {
       background-color: rgba(15, 24, 46, 0.92) !important;
       border-color: rgba(51, 65, 85, 0.72) !important;
@@ -1532,7 +1598,7 @@ export function BipaThemeAndFestivalRuntime() {
     html:not(.dark) main .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span),
     html:not(.dark) main .bg-white\\/90,
     html:not(.dark) main .bg-white\\/70,
-    html:not(.dark) #bipa-active-single-view .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span):not(.rounded-full),
+    html:not(.dark) #bipa-active-single-view .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span),
     html:not(.dark) #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/55 {
       background-color: rgba(255, 255, 255, 0.96) !important;
       border-color: rgba(148, 163, 184, 0.35) !important;
@@ -1571,7 +1637,10 @@ export function BipaThemeAndFestivalRuntime() {
             id="bipa-personal-master-bg"
             style={{
               position: 'fixed',
-              inset: 0,
+              top: 0,
+              left: 0,
+              width: '100%',
+              height: '100vh',
               zIndex: 0,
               pointerEvents: 'none',
               backgroundColor:
@@ -1579,7 +1648,7 @@ export function BipaThemeAndFestivalRuntime() {
                   ? selectedTheme.bgColor || '#f8fafc'
                   : selectedTheme.bgColor || '#091224'
             }}
-            className="select-none overflow-hidden transition-colors duration-300"
+            className="select-none overflow-hidden transition-colors duration-300 h-[100dvh]"
           >
             {showBgImage ? (
               <img
