@@ -1,7 +1,13 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useMemo,
+  useCallback
+} from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '@/lib/supabase';
-import { useAuth } from '@/contexts/AuthContext';
 import { useI18n } from '@/contexts/I18nContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { cn } from '@/lib/utils';
@@ -14,296 +20,678 @@ import {
   Sparkles,
   Sun,
   Moon,
+  Check,
+  X,
   Plus,
   Trash2,
   Edit2,
-  Save,
   Eye,
-  X,
-  Check,
-  CheckCircle2,
+  Save,
   RotateCcw,
-  Type,
-  ArrowUp,
-  ArrowDown,
   Image as ImageIcon,
-  ShieldCheck,
-  Layers,
-  Clock
+  Type,
+  ChevronRight,
+  Sliders,
+  CheckCircle2,
+  Link2,
+  Loader2,
+  AlertCircle,
+  Layers
 } from 'lucide-react';
+
+export type ThemeBaseMode = 'light' | 'dark';
+export type FontSizeOption = 'small' | 'medium' | 'large';
+export type CardSurfaceStyle = 'glass' | 'solid';
+export type FestivalLayoutStyle = 'card' | 'fullbleed';
 
 export interface BipaThemePreset {
   id: string;
   nameKm: string;
   nameEn: string;
-  imageUrl: string;
-  bgColor: string;
-  mode: 'light' | 'dark';
-  cardStyle: 'glass' | 'solid';
-  overlayOpacity: number;
-  accentColor: string;
-  isBuiltIn?: boolean;
-  isActive?: boolean;
+  categoryKm?: string;
+  backgroundUrl: string;
+  mode: ThemeBaseMode;
+  accentHex?: string;
+  isSystemLocked?: boolean;
+  enabled?: boolean;
 }
 
-export interface BipaFestivalSplashConfig {
+export interface BipaFestivalConfig {
   enabled: boolean;
-  greetingKm: string;
   titleKm: string;
   titleEn: string;
+  eyebrowKm: string;
   subtitleKm: string;
-  buttonTextKm: string;
-  heroImageUrl: string;
-  emblemUrl: string;
-  mode: 'light' | 'dark';
+  subtitleEn: string;
+  imageUrl: string;
+  logoUrl: string;
+  bgTone: ThemeBaseMode;
+  layoutStyle: FestivalLayoutStyle;
   durationSeconds: number;
   versionStamp: string;
 }
 
-export interface BipaThemeAndFestivalCmsPayload {
-  themes: BipaThemePreset[];
-  festival: BipaFestivalSplashConfig;
+export interface BipaThemeCmsPayload {
+  presets: BipaThemePreset[];
+  festival: BipaFestivalConfig;
+  updatedAt: string;
 }
 
-export interface UserPersonalizationPref {
-  themeId: string;
-  modeOverride?: 'light' | 'dark' | null;
-  cardStyleOverride?: 'glass' | 'solid' | null;
-  fontScale: number;
+export interface UserThemePreferences {
+  selectedPresetId: string;
+  modeOverride: 'auto' | 'light' | 'dark';
+  fontSize: FontSizeOption;
+  cardStyle: CardSurfaceStyle;
 }
 
-export const BIPA_THEME_CMS_SETTINGS_ID = 'bipa_theme_festival_cms_v1';
-export const BIPA_THEME_CMS_LOCAL_KEY = 'bipa_theme_festival_cms_cache_v1';
-export const BIPA_USER_PREF_LOCAL_KEY = 'bipa_user_personalization_v1';
-export const BIPA_SPLASH_SESSION_KEY = 'bipa_festival_splash_seen_v1';
-export const BIPA_DEFAULT_BG_URL =
-  'https://i.ibb.co/KY0bJNW/b151bd61-2587-445b-b245-2ddaea928120.png';
-export const BIPA_DEFAULT_LOGO_URL =
+const CMS_STORAGE_KEY = 'bipa_theme_cms_v1';
+const USER_PREF_STORAGE_KEY = 'bipa_user_theme_pref_v1';
+const FESTIVAL_SEEN_SESSION_KEY = 'bipa_festival_boot_seen_v1';
+const CMS_SUPABASE_ROW_ID = 'bipa_theme_cms_v1';
+const SYSTEM_LOGO_FALLBACK =
   'https://i.ibb.co/KpKL2rSC/864a542d-a47f-48b2-8481-68f39c87138b.png';
+const DEFAULT_BIPA_BG_URL =
+  'https://i.ibb.co/KY0bJNW/b151bd61-2587-445b-b245-2ddaea928120.png';
 
-export const BUILT_IN_FALLBACK_THEMES: BipaThemePreset[] = [
+const THEME_OPEN_EVENT = 'bipa-open-theme-picker';
+const FESTIVAL_PREVIEW_EVENT = 'bipa-preview-festival-splash';
+const CMS_UPDATED_EVENT = 'bipa-theme-cms-updated';
+const PREF_UPDATED_EVENT = 'bipa-user-theme-pref-updated';
+
+// Permanent built-in safe fallback themes (Original BIPA Dark + Pure White)
+export const BUILTIN_SAFE_PRESETS: BipaThemePreset[] = [
   {
     id: 'bipa-default-dark',
-    nameKm: 'ពណ៌ដើម App',
-    nameEn: 'Default Dark',
-    imageUrl: BIPA_DEFAULT_BG_URL,
-    bgColor: '#091224',
+    nameKm: 'លំនាំដើម (BIPA)',
+    nameEn: 'Default BIPA',
+    categoryKm: 'ដើម',
+    backgroundUrl: DEFAULT_BIPA_BG_URL,
     mode: 'dark',
-    cardStyle: 'glass',
-    overlayOpacity: 0.42,
-    accentColor: '#3b82f6',
-    isBuiltIn: true,
-    isActive: true
+    accentHex: '#f59e0b',
+    isSystemLocked: true,
+    enabled: true
   },
   {
     id: 'bipa-pure-white',
-    nameKm: 'ពណ៌ស (Light)',
+    nameKm: 'ពណ៌សសុទ្ធ (Light)',
     nameEn: 'Pure White',
-    imageUrl: '',
-    bgColor: '#f8fafc',
+    categoryKm: 'សុវត្ថិភាព',
+    backgroundUrl: '',
     mode: 'light',
-    cardStyle: 'solid',
-    overlayOpacity: 0.05,
-    accentColor: '#2563eb',
-    isBuiltIn: true,
-    isActive: true
+    accentHex: '#2563eb',
+    isSystemLocked: true,
+    enabled: true
   }
 ];
 
-export const DEFAULT_FESTIVAL_CONFIG: BipaFestivalSplashConfig = {
+export const DEFAULT_FESTIVAL_CONFIG: BipaFestivalConfig = {
   enabled: false,
-  greetingKm: 'រីករាយ',
   titleKm: 'ពិធីបុណ្យអុំទូក',
-  titleEn: 'Happy Festival',
-  subtitleKm: 'មណ្ឌលនិស្សិតសមាគមប៊ូណុង • BIPA Residence',
-  buttonTextKm: 'ចូលកម្មវិធី',
-  heroImageUrl:
-    'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=85',
-  emblemUrl: BIPA_DEFAULT_LOGO_URL,
-  mode: 'light',
+  titleEn: 'Happy Water Festival',
+  eyebrowKm: 'រីករាយ',
+  subtitleKm: 'មណ្ឌលនិស្សិត BIPA សូមជូនពរសិរីសួស្តី និងជោគជ័យ',
+  subtitleEn: 'BIPA Residence Management',
+  imageUrl:
+    'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1000&q=85',
+  logoUrl: SYSTEM_LOGO_FALLBACK,
+  bgTone: 'light',
+  layoutStyle: 'card',
   durationSeconds: 2.5,
   versionStamp: '1'
 };
 
-export function openBipaThemePicker() {
-  window.dispatchEvent(new Event('open-bipa-theme-picker'));
+const DEFAULT_CMS_PAYLOAD: BipaThemeCmsPayload = {
+  presets: [
+    ...BUILTIN_SAFE_PRESETS,
+    {
+      id: 'bipa-light-sky',
+      nameKm: 'មេឃភ្លឺ (Light)',
+      nameEn: 'Bright Sky',
+      categoryKm: 'Light',
+      backgroundUrl:
+        'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1080&q=80',
+      mode: 'light',
+      accentHex: '#0284c7',
+      isSystemLocked: false,
+      enabled: true
+    },
+    {
+      id: 'bipa-khmer-gold',
+      nameKm: 'រាត្រីមាស',
+      nameEn: 'Royal Night',
+      categoryKm: 'ប្រពៃណី',
+      backgroundUrl:
+        'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1080&q=80',
+      mode: 'dark',
+      accentHex: '#eab308',
+      isSystemLocked: false,
+      enabled: true
+    },
+    {
+      id: 'bipa-emerald-garden',
+      nameKm: 'ធម្មជាតិបៃតង',
+      nameEn: 'Calm Nature',
+      categoryKm: 'ធម្មជាតិ',
+      backgroundUrl:
+        'https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&w=1080&q=80',
+      mode: 'dark',
+      accentHex: '#10b981',
+      isSystemLocked: false,
+      enabled: true
+    }
+  ],
+  festival: { ...DEFAULT_FESTIVAL_CONFIG },
+  updatedAt: new Date(0).toISOString()
+};
+
+const DEFAULT_USER_PREF: UserThemePreferences = {
+  selectedPresetId: 'bipa-default-dark',
+  modeOverride: 'auto',
+  fontSize: 'medium',
+  cardStyle: 'glass'
+};
+
+let hasCompletedBootSplashThisLoad = false;
+let hasShownLateEnableSplashThisLoad = false;
+let bootOrphanTimerId: number | null = null;
+
+function isFestivalSuppressedRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const p = window.location.pathname;
+  const s = window.location.search;
+  if (p === '/admin' && s.includes('page=themes')) return true;
+  if (
+    p.startsWith('/signin') ||
+    p.startsWith('/signup') ||
+    p.startsWith('/forgot-password') ||
+    p.startsWith('/reset-password')
+  ) {
+    return true;
+  }
+  return false;
 }
 
-export function previewBipaFestivalSplash() {
-  window.dispatchEvent(new Event('preview-bipa-festival-splash'));
+export function normalizeImageUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+
+  const driveFileMatch = trimmed.match(/drive\.google\.com\/file\/d\/([^/?#]+)/i);
+  if (driveFileMatch?.[1]) {
+    return `https://lh3.googleusercontent.com/d/${driveFileMatch[1]}`;
+  }
+  const driveOpenMatch = trimmed.match(/drive\.google\.com\/open\?id=([^&#]+)/i);
+  if (driveOpenMatch?.[1]) {
+    return `https://lh3.googleusercontent.com/d/${driveOpenMatch[1]}`;
+  }
+  return trimmed;
 }
 
-function getStorageUserKey(userId?: string | null): string {
-  const linkedId = (localStorage.getItem('bipa_linked_student_id') || '').trim().toUpperCase();
-  if (userId) return `${BIPA_USER_PREF_LOCAL_KEY}_${userId}`;
-  if (linkedId) return `${BIPA_USER_PREF_LOCAL_KEY}_${linkedId}`;
-  return `${BIPA_USER_PREF_LOCAL_KEY}_guest`;
+function normalizeLegacyPresetList(rawObj: Record<string, unknown>): BipaThemePreset[] {
+  const candidates =
+    (Array.isArray(rawObj.presets) && rawObj.presets) ||
+    (Array.isArray(rawObj.themes) && rawObj.themes) ||
+    (Array.isArray(rawObj.backgrounds) && rawObj.backgrounds) ||
+    (Array.isArray(rawObj.wallpapers) && rawObj.wallpapers) ||
+    [];
+
+  return (candidates as Record<string, unknown>[])
+    .filter((item) => item && typeof item === 'object')
+    .map((item, idx) => {
+      const id = String(item.id || `migrated-${idx}`);
+      const url = normalizeImageUrl(
+        String(item.backgroundUrl || item.imageUrl || item.image_url || item.url || '')
+      );
+      const rawMode = String(item.mode || item.baseMode || '').toLowerCase();
+      return {
+        id,
+        nameKm: String(item.nameKm || item.name_km || item.name || item.title || `ម៉ូត ${idx + 1}`),
+        nameEn: String(item.nameEn || item.name_en || item.name || `Theme ${idx + 1}`),
+        categoryKm: String(item.categoryKm || item.category || 'ផ្ទាល់ខ្លួន'),
+        backgroundUrl: url,
+        mode: rawMode === 'light' ? ('light' as const) : ('dark' as const),
+        accentHex: String(item.accentHex || (rawMode === 'light' ? '#2563eb' : '#f59e0b')),
+        isSystemLocked: BUILTIN_SAFE_PRESETS.some((b) => b.id === id),
+        enabled: item.enabled !== false
+      };
+    });
 }
 
-export function loadUserPersonalization(userId?: string | null): UserPersonalizationPref {
-  const fallback: UserPersonalizationPref = {
-    themeId: 'bipa-default-dark',
-    modeOverride: null,
-    cardStyleOverride: null,
-    fontScale: 1
+function mergePresetsWithBuiltins(rawPresets?: BipaThemePreset[]): BipaThemePreset[] {
+  const customOnly = (Array.isArray(rawPresets) ? rawPresets : []).filter(
+    (p) => p && p.id && !BUILTIN_SAFE_PRESETS.some((b) => b.id === p.id)
+  );
+  return [
+    ...BUILTIN_SAFE_PRESETS,
+    ...customOnly.map((p) => ({
+      ...p,
+      backgroundUrl: normalizeImageUrl(p.backgroundUrl),
+      mode: p.mode === 'light' ? ('light' as const) : ('dark' as const),
+      enabled: p.enabled !== false,
+      isSystemLocked: false
+    }))
+  ];
+}
+
+function normalizeCmsPayload(raw: unknown): BipaThemeCmsPayload {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const extractedPresets = normalizeLegacyPresetList(obj);
+  const rawFest = ((obj.festival && typeof obj.festival === 'object'
+    ? obj.festival
+    : {}) || {}) as Partial<BipaFestivalConfig>;
+
+  return {
+    presets: mergePresetsWithBuiltins(
+      extractedPresets.length > 0 ? extractedPresets : DEFAULT_CMS_PAYLOAD.presets
+    ),
+    festival: {
+      ...DEFAULT_FESTIVAL_CONFIG,
+      ...rawFest,
+      enabled: Boolean(rawFest.enabled),
+      imageUrl: normalizeImageUrl(rawFest.imageUrl ?? DEFAULT_FESTIVAL_CONFIG.imageUrl),
+      logoUrl: normalizeImageUrl(rawFest.logoUrl || SYSTEM_LOGO_FALLBACK),
+      bgTone: rawFest.bgTone === 'dark' ? 'dark' : 'light',
+      layoutStyle: rawFest.layoutStyle === 'fullbleed' ? 'fullbleed' : 'card',
+      durationSeconds: Math.max(1.2, Math.min(8, Number(rawFest.durationSeconds || 2.5))),
+      versionStamp: String(rawFest.versionStamp || '1')
+    },
+    updatedAt: String(obj.updatedAt || new Date().toISOString())
   };
+}
+
+function peekCachedCms(): BipaThemeCmsPayload | null {
   try {
-    const raw =
-      localStorage.getItem(getStorageUserKey(userId)) ||
-      localStorage.getItem(BIPA_USER_PREF_LOCAL_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw);
-    return {
-      themeId: typeof parsed.themeId === 'string' ? parsed.themeId : fallback.themeId,
-      modeOverride:
-        parsed.modeOverride === 'light' || parsed.modeOverride === 'dark'
-          ? parsed.modeOverride
-          : null,
-      cardStyleOverride:
-        parsed.cardStyleOverride === 'glass' || parsed.cardStyleOverride === 'solid'
-          ? parsed.cardStyleOverride
-          : null,
-      fontScale:
-        typeof parsed.fontScale === 'number' && parsed.fontScale >= 0.85 && parsed.fontScale <= 1.25
-          ? parsed.fontScale
-          : 1
-    };
+    const raw = localStorage.getItem(CMS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return normalizeCmsPayload(parsed);
+      }
+    }
+
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || key === CMS_STORAGE_KEY || key === USER_PREF_STORAGE_KEY) continue;
+      if (key.includes('bipa') && (key.includes('theme') || key.includes('festival'))) {
+        try {
+          const val = localStorage.getItem(key);
+          if (!val || !val.startsWith('{')) continue;
+          const parsed = JSON.parse(val);
+          if (parsed && (parsed.presets || parsed.themes || parsed.backgrounds || parsed.festival)) {
+            const migrated = normalizeCmsPayload(parsed);
+            localStorage.setItem(CMS_STORAGE_KEY, JSON.stringify(migrated));
+            return migrated;
+          }
+        } catch {}
+      }
+    }
+    return null;
   } catch {
-    return fallback;
+    return null;
   }
 }
 
-export function saveUserPersonalization(
-  pref: UserPersonalizationPref,
-  userId?: string | null
-): void {
-  const str = JSON.stringify(pref);
-  localStorage.setItem(getStorageUserKey(userId), str);
-  localStorage.setItem(BIPA_USER_PREF_LOCAL_KEY, str);
-  window.dispatchEvent(new Event('bipa-user-pref-updated'));
+function loadCmsFromCacheOrDefault(): BipaThemeCmsPayload {
+  return peekCachedCms() || normalizeCmsPayload(DEFAULT_CMS_PAYLOAD);
 }
 
-function normalizeCmsPayload(raw: any): BipaThemeAndFestivalCmsPayload {
-  const customThemesRaw = Array.isArray(raw?.themes) ? raw.themes : [];
-  const customThemes: BipaThemePreset[] = customThemesRaw
-    .filter((t: any) => t && t.id && !BUILT_IN_FALLBACK_THEMES.some((b) => b.id === t.id))
-    .map((t: any) => ({
-      id: String(t.id),
-      nameKm: String(t.nameKm || 'រូបរាងថ្មី'),
-      nameEn: String(t.nameEn || 'Custom Theme'),
-      imageUrl: String(t.imageUrl || ''),
-      bgColor: String(t.bgColor || (t.mode === 'light' ? '#f8fafc' : '#091224')),
-      mode: t.mode === 'light' ? 'light' : 'dark',
-      cardStyle: t.cardStyle === 'solid' ? 'solid' : 'glass',
-      overlayOpacity:
-        typeof t.overlayOpacity === 'number' ? Math.max(0, Math.min(0.85, t.overlayOpacity)) : 0.28,
-      accentColor: String(t.accentColor || '#3b82f6'),
-      isBuiltIn: false,
-      isActive: t.isActive !== false
-    }));
-
-  const f = raw?.festival || {};
-  const dur = Number(f.durationSeconds);
-  const festival: BipaFestivalSplashConfig = {
-    enabled: Boolean(f.enabled),
-    greetingKm: String(f.greetingKm || DEFAULT_FESTIVAL_CONFIG.greetingKm),
-    titleKm: String(f.titleKm || DEFAULT_FESTIVAL_CONFIG.titleKm),
-    titleEn: String(f.titleEn || DEFAULT_FESTIVAL_CONFIG.titleEn),
-    subtitleKm: String(f.subtitleKm || DEFAULT_FESTIVAL_CONFIG.subtitleKm),
-    buttonTextKm: String(f.buttonTextKm || DEFAULT_FESTIVAL_CONFIG.buttonTextKm),
-    heroImageUrl: String(f.heroImageUrl || DEFAULT_FESTIVAL_CONFIG.heroImageUrl),
-    emblemUrl: String(f.emblemUrl || DEFAULT_FESTIVAL_CONFIG.emblemUrl),
-    mode: f.mode === 'dark' ? 'dark' : 'light',
-    durationSeconds: !Number.isNaN(dur) && dur >= 1.2 && dur <= 8 ? dur : 2.5,
-    versionStamp: String(f.versionStamp || '1')
-  };
-
-  return {
-    themes: [...BUILT_IN_FALLBACK_THEMES, ...customThemes],
-    festival
-  };
-}
-
-export function loadCachedCmsPayload(): BipaThemeAndFestivalCmsPayload {
+function saveCmsToCache(cms: BipaThemeCmsPayload) {
   try {
-    const raw = localStorage.getItem(BIPA_THEME_CMS_LOCAL_KEY);
-    if (raw) {
-      return normalizeCmsPayload(JSON.parse(raw));
-    }
+    localStorage.setItem(CMS_STORAGE_KEY, JSON.stringify(cms));
   } catch {}
-  return normalizeCmsPayload({});
 }
 
-export async function fetchThemeCmsFromDb(): Promise<BipaThemeAndFestivalCmsPayload> {
-  const cached = loadCachedCmsPayload();
+function loadUserPreferences(): UserThemePreferences {
   try {
-    const { data } = await supabase
+    const raw = localStorage.getItem(USER_PREF_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        selectedPresetId: String(
+          parsed?.selectedPresetId ||
+            parsed?.presetId ||
+            parsed?.themeId ||
+            DEFAULT_USER_PREF.selectedPresetId
+        ),
+        modeOverride:
+          parsed?.modeOverride === 'light' || parsed?.modeOverride === 'dark'
+            ? parsed.modeOverride
+            : 'auto',
+        fontSize:
+          parsed?.fontSize === 'small' || parsed?.fontSize === 'large'
+            ? parsed.fontSize
+            : 'medium',
+        cardStyle: parsed?.cardStyle === 'solid' ? 'solid' : 'glass'
+      };
+    }
+
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || key === USER_PREF_STORAGE_KEY || key === 'residence-theme') continue;
+      if (key.includes('bipa') && (key.includes('pref') || key.includes('user_theme'))) {
+        try {
+          const val = localStorage.getItem(key);
+          if (!val || !val.startsWith('{')) continue;
+          const parsed = JSON.parse(val);
+          if (parsed && (parsed.selectedPresetId || parsed.presetId || parsed.themeId)) {
+            const migrated: UserThemePreferences = {
+              selectedPresetId: String(
+                parsed.selectedPresetId || parsed.presetId || parsed.themeId
+              ),
+              modeOverride:
+                parsed.modeOverride === 'light' || parsed.modeOverride === 'dark'
+                  ? parsed.modeOverride
+                  : 'auto',
+              fontSize:
+                parsed.fontSize === 'small' || parsed.fontSize === 'large'
+                  ? parsed.fontSize
+                  : 'medium',
+              cardStyle: parsed.cardStyle === 'solid' ? 'solid' : 'glass'
+            };
+            localStorage.setItem(USER_PREF_STORAGE_KEY, JSON.stringify(migrated));
+            return migrated;
+          }
+        } catch {}
+      }
+    }
+    return { ...DEFAULT_USER_PREF };
+  } catch {
+    return { ...DEFAULT_USER_PREF };
+  }
+}
+
+function saveUserPreferences(pref: UserThemePreferences) {
+  try {
+    localStorage.setItem(USER_PREF_STORAGE_KEY, JSON.stringify(pref));
+  } catch {}
+  window.dispatchEvent(new CustomEvent(PREF_UPDATED_EVENT, { detail: pref }));
+}
+
+async function fetchThemeCmsFromDb(): Promise<BipaThemeCmsPayload | null> {
+  try {
+    const { data, error } = await supabase
       .from('bipa_settings')
-      .select('name_en')
-      .eq('id', BIPA_THEME_CMS_SETTINGS_ID)
+      .select('id, name_km, name_en')
+      .eq('id', CMS_SUPABASE_ROW_ID)
       .maybeSingle();
 
-    if (data && data.name_en) {
-      const parsed = normalizeCmsPayload(JSON.parse(data.name_en));
-      localStorage.setItem(BIPA_THEME_CMS_LOCAL_KEY, JSON.stringify(parsed));
-      return parsed;
+    if (!error && data?.name_km) {
+      const parsed = JSON.parse(data.name_km);
+      if (parsed && typeof parsed === 'object') {
+        const normalized = normalizeCmsPayload(parsed);
+        saveCmsToCache(normalized);
+        return normalized;
+      }
     }
-  } catch {}
-  return cached;
+
+    const { data: allRows } = await supabase
+      .from('bipa_settings')
+      .select('id, logo_url, name_km, name_en')
+      .limit(30);
+
+    if (Array.isArray(allRows)) {
+      const legacyRow = allRows.find((r) => {
+        const rawJson = typeof r.name_km === 'string' ? r.name_km.trim() : '';
+        return (
+          rawJson.startsWith('{') &&
+          (rawJson.includes('"festival"') ||
+            rawJson.includes('"presets"') ||
+            rawJson.includes('"backgrounds"') ||
+            rawJson.includes('"themes"'))
+        );
+      });
+      if (legacyRow?.name_km) {
+        const parsed = JSON.parse(legacyRow.name_km);
+        const normalized = normalizeCmsPayload(parsed);
+        saveCmsToCache(normalized);
+        return normalized;
+      }
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
 }
 
-export async function saveThemeCmsToDb(payload: BipaThemeAndFestivalCmsPayload): Promise<void> {
-  const clean = normalizeCmsPayload(payload);
-  const jsonStr = JSON.stringify(clean);
-  localStorage.setItem(BIPA_THEME_CMS_LOCAL_KEY, jsonStr);
+async function saveThemeCmsToDb(
+  cms: BipaThemeCmsPayload
+): Promise<{ ok: boolean; error?: string }> {
+  const payload: BipaThemeCmsPayload = {
+    ...normalizeCmsPayload(cms),
+    updatedAt: new Date().toISOString()
+  };
+  saveCmsToCache(payload);
+  window.dispatchEvent(new CustomEvent(CMS_UPDATED_EVENT, { detail: payload }));
+
   try {
-    await supabase.from('bipa_settings').upsert({
-      id: BIPA_THEME_CMS_SETTINGS_ID,
-      logo_url: 'THEME_FESTIVAL_CMS',
-      name_km: 'ការកំណត់រូបរាង & បុណ្យទាន BIPA',
-      name_en: jsonStr
-    });
-  } catch {}
-  try {
-    const bc = new BroadcastChannel('bipa_theme_sync_v1');
-    bc.postMessage({ type: 'cms-updated' });
-    bc.close();
-  } catch {}
-  window.dispatchEvent(new Event('bipa-theme-cms-updated'));
+    const { error } = await supabase.from('bipa_settings').upsert(
+      {
+        id: CMS_SUPABASE_ROW_ID,
+        logo_url: 'BIPA_THEME_CMS_V1',
+        name_km: JSON.stringify(payload),
+        name_en: payload.updatedAt
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  } catch (err: unknown) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
 }
 
-/* ============================================================================
- * 1. FULLSCREEN STANDARD AUTO-DISMISS HOLIDAY / FESTIVAL SPLASH MODAL
- * ============================================================================ */
-function BipaFestivalSplashModal({
-  config,
-  onClose
+function ensureBootLockStyleElement() {
+  if (typeof document === 'undefined') return;
+  let styleEl = document.getElementById('bipa-boot-lock-style') as HTMLStyleElement | null;
+  if (!styleEl) {
+    styleEl = document.createElement('style');
+    styleEl.id = 'bipa-boot-lock-style';
+    styleEl.textContent = `
+      html[data-bipa-splash-open="true"] body > #root {
+        opacity: 0 !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
+      html[data-bipa-splash-open="exiting"] body > #root {
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+      }
+    `;
+    document.head.appendChild(styleEl);
+  }
+}
+
+function initBootSplashLockSync() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  ensureBootLockStyleElement();
+  if (hasCompletedBootSplashThisLoad || isFestivalSuppressedRoute()) return;
+
+  const cached = peekCachedCms();
+  if (!cached || cached.festival.enabled) {
+    document.documentElement.setAttribute('data-bipa-splash-open', 'true');
+    if (bootOrphanTimerId !== null) {
+      window.clearTimeout(bootOrphanTimerId);
+    }
+    bootOrphanTimerId = window.setTimeout(() => {
+      if (document.documentElement.getAttribute('data-bipa-splash-open') === 'true') {
+        document.documentElement.removeAttribute('data-bipa-splash-open');
+      }
+    }, 4500);
+  }
+}
+
+initBootSplashLockSync();
+
+export function openBipaThemePicker() {
+  window.dispatchEvent(new Event(THEME_OPEN_EVENT));
+}
+
+export function openBipaFestivalPreview() {
+  window.dispatchEvent(new Event(FESTIVAL_PREVIEW_EVENT));
+}
+
+// ---------------------------------------------------------------------------
+// 1. DEDICATED MASTER BACKGROUND LAYER (Smooth transitions + Harmonious Scrim)
+// ---------------------------------------------------------------------------
+function BipaPersonalBackgroundLayer({
+  backgroundUrl,
+  effectiveMode,
+  isPureWhite
 }: {
-  config: BipaFestivalSplashConfig;
-  onClose: () => void;
+  backgroundUrl: string;
+  effectiveMode: ThemeBaseMode;
+  isPureWhite: boolean;
 }) {
-  const [exiting, setExiting] = useState(false);
-  const [progressStarted, setProgressStarted] = useState(false);
-  const isLight = config.mode !== 'dark';
-  const durationMs = Math.max(1200, Math.round((config.durationSeconds || 2.5) * 1000));
-
-  const triggerClose = useCallback(() => {
-    setExiting(true);
-    window.setTimeout(() => {
-      onClose();
-    }, 420);
-  }, [onClose]);
+  const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-bipa-splash-open', 'true');
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    setImgFailed(false);
+  }, [backgroundUrl]);
+
+  if (typeof document === 'undefined') return null;
+
+  const showImage = !isPureWhite && Boolean(backgroundUrl) && !imgFailed;
+
+  return createPortal(
+    <div
+      id="bipa-custom-bg-layer"
+      aria-hidden="true"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 0,
+        pointerEvents: 'none',
+        backgroundColor: effectiveMode === 'light' ? '#eef3fa' : '#070f22',
+        transition: 'background-color 320ms ease'
+      }}
+      className="select-none overflow-hidden"
+    >
+      {showImage && (
+        <img
+          key={backgroundUrl}
+          src={backgroundUrl}
+          alt=""
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-cover object-center transition-opacity duration-500"
+        />
+      )}
+
+      {/* Balanced ambient scrim so foreground cards harmonize effortlessly */}
+      <div
+        className="absolute inset-0 transition-all duration-300"
+        style={{
+          background: isPureWhite
+            ? 'linear-gradient(180deg, #f8fafc 0%, #ffffff 55%, #f1f5f9 100%)'
+            : effectiveMode === 'light'
+            ? 'linear-gradient(180deg, rgba(248,250,252,0.16) 0%, rgba(241,245,249,0.28) 100%)'
+            : 'linear-gradient(180deg, rgba(4,12,29,0.18) 0%, rgba(4,10,24,0.42) 100%)'
+        }}
+      />
+    </div>,
+    document.body
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 2. BOOT LAUNCH CURTAIN (Only when localStorage has no cached CMS yet)
+// ---------------------------------------------------------------------------
+function BipaBootLaunchCurtain({ logoUrl }: { logoUrl: string }) {
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      style={{ zIndex: 2147483640 }}
+      className="fixed inset-0 w-screen h-[100dvh] bg-[#060f24] flex flex-col items-center justify-center p-6 select-none font-khmer"
+    >
+      <div className="relative flex flex-col items-center">
+        <div className="w-20 h-20 rounded-full bg-white/10 border border-white/20 p-2 shadow-2xl flex items-center justify-center">
+          <img
+            src={logoUrl || SYSTEM_LOGO_FALLBACK}
+            alt="BIPA"
+            className="w-full h-full object-contain rounded-full"
+          />
+        </div>
+        <div className="mt-5 w-7 h-7 rounded-full border-2 border-amber-400/30 border-t-amber-400 animate-spin" />
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 3. FULLSCREEN HOLIDAY / FESTIVAL SPLASH (Standard auto-entering App Splash)
+// ---------------------------------------------------------------------------
+interface FestivalSplashProps {
+  festival: BipaFestivalConfig;
+  resetKey: string | number;
+  onStartExit: () => void;
+  onComplete: () => void;
+}
+
+function BipaFestivalSplashModal({
+  festival,
+  resetKey,
+  onStartExit,
+  onComplete
+}: FestivalSplashProps) {
+  const { lang } = useI18n();
+  const isKh = lang === 'km';
+
+  const [isExiting, setIsExiting] = useState(false);
+  const [progressActive, setProgressActive] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const isClosingRef = useRef(false);
+  const exitTimerRef = useRef<number | null>(null);
+  const onStartExitRef = useRef(onStartExit);
+  const onCompleteRef = useRef(onComplete);
+
+  onStartExitRef.current = onStartExit;
+  onCompleteRef.current = onComplete;
+
+  const durationMs = Math.max(
+    1200,
+    Math.min(8000, Math.round((Number(festival.durationSeconds) || 2.5) * 1000))
+  );
+
+  const triggerClose = useCallback(() => {
+    if (isClosingRef.current) return;
+    isClosingRef.current = true;
+    setIsExiting(true);
+    onStartExitRef.current();
+
+    if (exitTimerRef.current !== null) {
+      window.clearTimeout(exitTimerRef.current);
+    }
+    exitTimerRef.current = window.setTimeout(() => {
+      onCompleteRef.current();
+    }, 460);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    isClosingRef.current = false;
+    setIsExiting(false);
+    setProgressActive(false);
+    setImgFailed(false);
 
     const rafId = window.requestAnimationFrame(() => {
-      setProgressStarted(true);
+      window.requestAnimationFrame(() => {
+        setProgressActive(true);
+      });
     });
 
-    // Standard mobile app Splash Screen: auto-enter the App automatically after durationMs
     const autoTimer = window.setTimeout(() => {
       triggerClose();
     }, durationMs);
@@ -311,377 +699,405 @@ function BipaFestivalSplashModal({
     return () => {
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(autoTimer);
-      document.documentElement.removeAttribute('data-bipa-splash-open');
-      document.body.style.overflow = prevOverflow;
     };
-  }, [durationMs, triggerClose]);
+  }, [durationMs, resetKey, triggerClose]);
+
+  if (typeof document === 'undefined') return null;
+
+  const isDarkSplash = festival.bgTone === 'dark';
+  const resolvedArtwork = festival.imageUrl && !imgFailed ? festival.imageUrl : '';
+  const displayTitle = isKh
+    ? festival.titleKm || festival.titleEn
+    : festival.titleEn || festival.titleKm;
+  const displaySubtitle = isKh
+    ? festival.subtitleKm || festival.subtitleEn
+    : festival.subtitleEn || festival.subtitleKm;
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
       onClick={triggerClose}
+      style={{
+        zIndex: 2147483640,
+        transition: 'opacity 450ms cubic-bezier(0.22, 1, 0.36, 1), transform 450ms ease'
+      }}
       className={cn(
-        'fixed inset-0 z-[99999] w-screen h-[100dvh] flex flex-col justify-between overflow-hidden select-none font-khmer transition-all duration-400 ease-out cursor-pointer',
-        isLight ? 'bg-white text-slate-900' : 'bg-[#071124] text-white',
-        exiting ? 'opacity-0 scale-[1.015] pointer-events-none' : 'opacity-100 scale-100'
+        'fixed inset-0 w-screen h-[100dvh] overflow-hidden select-none font-khmer flex flex-col justify-between cursor-pointer',
+        isDarkSplash ? 'bg-[#060e20] text-white' : 'bg-white text-slate-900',
+        isExiting ? 'opacity-0 scale-[1.02] pointer-events-none' : 'opacity-100 scale-100'
       )}
     >
-      {/* Top Edge-to-Edge Festival Hero Artwork fading smoothly into bottom surface */}
-      <div className="relative w-full h-[46dvh] sm:h-[48dvh] shrink-0 overflow-hidden">
-        {config.heroImageUrl ? (
+      {festival.layoutStyle === 'fullbleed' && resolvedArtwork ? (
+        <>
           <img
-            src={config.heroImageUrl}
-            alt={config.titleKm}
-            className="w-full h-full object-cover object-center"
+            src={resolvedArtwork}
+            alt={displayTitle}
+            onError={() => setImgFailed(true)}
+            className="absolute inset-0 w-full h-full object-cover object-center"
           />
-        ) : (
-          <div
-            className={cn(
-              'w-full h-full',
-              isLight
-                ? 'bg-gradient-to-b from-sky-900 via-blue-800 to-white'
-                : 'bg-gradient-to-b from-blue-950 via-indigo-950 to-[#071124]'
+          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25 pointer-events-none" />
+          <div className="relative z-10 mt-auto pb-10 px-6 flex flex-col items-center text-center gap-3">
+            {displayTitle && (
+              <h1 className="font-moul-kh text-2xl sm:text-3xl text-amber-300 drop-shadow-[0_3px_12px_rgba(0,0,0,0.85)]">
+                {displayTitle}
+              </h1>
             )}
-          />
-        )}
-        <div
-          className={cn(
-            'absolute inset-x-0 bottom-0 h-32 pointer-events-none',
-            isLight
-              ? 'bg-gradient-to-t from-white via-white/85 to-transparent'
-              : 'bg-gradient-to-t from-[#071124] via-[#071124]/85 to-transparent'
-          )}
-        />
-      </div>
-
-      {/* Center Festival Greeting, Moul Gold Title & Circular Emblem */}
-      <div className="relative z-10 flex-1 flex flex-col items-center justify-start px-6 -mt-2 text-center">
-        {config.greetingKm && (
-          <p
-            className="font-moul-kh text-lg sm:text-xl tracking-wide mb-2 bg-clip-text text-transparent drop-shadow-xs"
-            style={{
-              backgroundImage: 'linear-gradient(180deg, #f3d078 0%, #c8962e 55%, #9e6f14 100%)'
-            }}
-          >
-            {config.greetingKm}
-          </p>
-        )}
-
-        <h1
-          className="font-moul-kh text-3xl sm:text-5xl leading-snug tracking-wide bg-clip-text text-transparent pb-2"
-          style={{
-            backgroundImage: 'linear-gradient(180deg, #f5d882 0%, #d4a137 55%, #a17115 100%)',
-            filter: isLight
-              ? 'drop-shadow(0 2px 6px rgba(180,130,30,0.22))'
-              : 'drop-shadow(0 4px 14px rgba(245,216,130,0.32))'
-          }}
-        >
-          {config.titleKm}
-        </h1>
-
-        <div className="mt-6 sm:mt-8 mb-4">
-          <div
-            className={cn(
-              'w-24 h-24 sm:w-28 sm:h-28 rounded-full p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.16)] border overflow-hidden flex items-center justify-center',
-              isLight ? 'bg-white border-slate-100' : 'bg-[#0f1d38] border-white/15'
+            {displaySubtitle && (
+              <p className="text-xs sm:text-sm text-white/90 max-w-md drop-shadow">
+                {displaySubtitle}
+              </p>
             )}
-          >
-            <img
-              src={config.emblemUrl || config.heroImageUrl || BIPA_DEFAULT_LOGO_URL}
-              alt=""
-              className="w-full h-full rounded-full object-cover"
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerClose();
+              }}
+              className="mt-1 px-5 py-1.5 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md border border-white/35 text-white text-xs transition-all active:scale-95"
+            >
+              {isKh ? 'ចូលកម្មវិធី' : 'Enter App'}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="relative w-full h-[46dvh] min-h-[240px] max-h-[460px] shrink-0 overflow-hidden">
+            {resolvedArtwork ? (
+              <img
+                src={resolvedArtwork}
+                alt={displayTitle}
+                onError={() => setImgFailed(true)}
+                className="w-full h-full object-cover object-center"
+              />
+            ) : (
+              <div
+                className={cn(
+                  'w-full h-full',
+                  isDarkSplash
+                    ? 'bg-gradient-to-b from-[#0d1f47] via-[#122b5e] to-[#060e20]'
+                    : 'bg-gradient-to-b from-[#0b1c3d] via-[#1a3365] to-white'
+                )}
+              />
+            )}
+
+            <div
+              className="absolute inset-x-0 bottom-0 h-32 pointer-events-none"
+              style={{
+                background: isDarkSplash
+                  ? 'linear-gradient(to bottom, rgba(6,14,32,0) 0%, rgba(6,14,32,0.85) 65%, #060e20 100%)'
+                  : 'linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.88) 68%, #ffffff 100%)'
+              }}
             />
           </div>
-        </div>
-      </div>
 
-      {/* Bottom Tagline, Subtle Auto-Progress Bar & Optional Instant Skip */}
-      <div className="relative z-10 pb-[max(2rem,env(safe-area-inset-bottom))] px-6 flex flex-col items-center gap-3">
-        {config.subtitleKm && (
-          <p
-            className={cn(
-              'text-xs sm:text-sm italic tracking-wide',
-              isLight ? 'text-slate-500' : 'text-slate-300'
+          <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 -mt-8 text-center">
+            {festival.eyebrowKm && (
+              <span
+                className={cn(
+                  'font-moul-kh text-sm sm:text-base tracking-wide mb-2',
+                  isDarkSplash ? 'text-amber-300' : 'text-[#c99e32]'
+                )}
+              >
+                {festival.eyebrowKm}
+              </span>
             )}
-          >
-            {config.subtitleKm}
-          </p>
-        )}
 
-        {/* Smooth Auto-Enter Progress Indicator */}
-        <div
-          className={cn(
-            'w-28 h-1 rounded-full overflow-hidden',
-            isLight ? 'bg-slate-200/80' : 'bg-white/15'
-          )}
-        >
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-amber-400 via-yellow-500 to-blue-500"
-            style={{
-              width: progressStarted ? '100%' : '0%',
-              transition: `width ${durationMs}ms linear`
-            }}
-          />
-        </div>
+            {displayTitle && (
+              <h1
+                className={cn(
+                  'font-moul-kh text-2xl sm:text-4xl leading-relaxed tracking-wide',
+                  isDarkSplash
+                    ? 'text-amber-300 drop-shadow-[0_2px_14px_rgba(245,158,11,0.35)]'
+                    : 'text-[#c89b2b] drop-shadow-[0_2px_8px_rgba(200,155,43,0.2)]'
+                )}
+              >
+                {displayTitle}
+              </h1>
+            )}
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            triggerClose();
-          }}
-          className={cn(
-            'px-7 py-2 rounded-full text-xs font-medium border transition-all active:scale-95',
-            isLight
-              ? 'bg-slate-100/90 hover:bg-slate-200 text-slate-600 border-slate-200 shadow-xs'
-              : 'bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-md'
-          )}
-        >
-          {config.buttonTextKm || 'ចូលកម្មវិធី'}
-        </button>
-      </div>
+            <div className="mt-7 mb-5 relative">
+              <div
+                className={cn(
+                  'w-24 h-24 sm:w-28 sm:h-28 rounded-full p-2.5 flex items-center justify-center shadow-[0_12px_34px_rgba(0,0,0,0.16)] border',
+                  isDarkSplash
+                    ? 'bg-[#0e1d3d] border-amber-400/35'
+                    : 'bg-white border-slate-100'
+                )}
+              >
+                <img
+                  src={festival.logoUrl || SYSTEM_LOGO_FALLBACK}
+                  alt="BIPA Emblem"
+                  className="w-full h-full object-contain rounded-full"
+                />
+              </div>
+            </div>
+
+            {displaySubtitle && (
+              <p
+                className={cn(
+                  'text-xs sm:text-sm italic max-w-xs sm:max-w-sm leading-relaxed',
+                  isDarkSplash ? 'text-slate-300' : 'text-slate-500'
+                )}
+              >
+                {displaySubtitle}
+              </p>
+            )}
+          </div>
+
+          <div className="relative z-10 pb-8 pt-2 px-6 flex flex-col items-center gap-3">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerClose();
+              }}
+              className={cn(
+                'px-5 py-1.5 rounded-full text-xs font-medium border transition-all active:scale-95',
+                isDarkSplash
+                  ? 'bg-white/10 hover:bg-white/15 border-white/20 text-white/90'
+                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-600'
+              )}
+            >
+              {isKh ? 'ចូលកម្មវិធី' : 'Enter App'}
+            </button>
+
+            <div
+              className={cn(
+                'w-28 h-1 rounded-full overflow-hidden',
+                isDarkSplash ? 'bg-white/15' : 'bg-slate-200'
+              )}
+            >
+              <div
+                style={{
+                  width: progressActive ? '100%' : '0%',
+                  transition: `width ${durationMs}ms linear`
+                }}
+                className="h-full bg-gradient-to-r from-amber-400 to-amber-600 rounded-full"
+              />
+            </div>
+          </div>
+        </>
+      )}
     </div>,
     document.body
   );
 }
 
-/* ============================================================================
- * 2. ACLEDA-STYLE USER PERSONALIZATION BOTTOM SHEET PICKER
- * ============================================================================ */
+// ---------------------------------------------------------------------------
+// 4. ACLEDA-STYLE USER THEME PICKER BOTTOM SHEET
+// ---------------------------------------------------------------------------
+interface PickerSheetProps {
+  open: boolean;
+  onClose: () => void;
+  cms: BipaThemeCmsPayload;
+  pref: UserThemePreferences;
+  onUpdatePref: (next: UserThemePreferences) => void;
+  onTriggerFestivalPreview: () => void;
+}
+
 function BipaThemePickerSheet({
-  isOpen,
+  open,
   onClose,
   cms,
-  userPref,
-  onSavePref
-}: {
-  isOpen: boolean;
-  onClose: () => void;
-  cms: BipaThemeAndFestivalCmsPayload;
-  userPref: UserPersonalizationPref;
-  onSavePref: (next: UserPersonalizationPref) => void;
-}) {
+  pref,
+  onUpdatePref,
+  onTriggerFestivalPreview
+}: PickerSheetProps) {
   const { lang } = useI18n();
-  const { theme } = useTheme();
-  const isKm = lang === 'km';
-  const isLight = theme === 'light';
+  const isKh = lang === 'km';
+  const [sheetTab, setSheetTab] = useState<'themes' | 'options'>('themes');
+  const [showFontSizeDrawer, setShowFontSizeDrawer] = useState(false);
 
-  const [tab, setTab] = useState<'themes' | 'display'>('themes');
-  const [showFontSlider, setShowFontSlider] = useState(false);
+  const visiblePresets = useMemo(
+    () => cms.presets.filter((p) => p.enabled !== false),
+    [cms.presets]
+  );
 
-  if (!isOpen) return null;
+  if (!open || typeof document === 'undefined') return null;
 
-  const activeThemes = cms.themes.filter((t) => t.isActive !== false);
-  const selectedTheme =
-    activeThemes.find((t) => t.id === userPref.themeId) || BUILT_IN_FALLBACK_THEMES[0];
-  const effectiveMode = userPref.modeOverride || selectedTheme.mode;
-  const effectiveCardStyle = userPref.cardStyleOverride || selectedTheme.cardStyle;
-
-  const fontOptions = [
-    { scale: 0.92, labelKm: 'តូច', labelEn: 'Small' },
-    { scale: 1.0, labelKm: 'ធម្មតា', labelEn: 'Normal' },
-    { scale: 1.08, labelKm: 'ធំ', labelEn: 'Large' },
-    { scale: 1.15, labelKm: 'ធំបំផុត', labelEn: 'XL' }
-  ];
-
-  const handleSelectTheme = (preset: BipaThemePreset) => {
-    onSavePref({
-      ...userPref,
-      themeId: preset.id,
-      modeOverride: null,
-      cardStyleOverride: null
-    });
-  };
+  const fontSizeLabel =
+    pref.fontSize === 'small'
+      ? isKh
+        ? 'តូច'
+        : 'Small'
+      : pref.fontSize === 'large'
+      ? isKh
+        ? 'ធំ'
+        : 'Large'
+      : isKh
+      ? 'មធ្យម'
+      : 'Medium';
 
   return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[235] bg-black/55 backdrop-blur-xs flex items-end justify-center font-khmer animate-in fade-in duration-150"
+      style={{ zIndex: 2147483000 }}
+      className="fixed inset-0 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center font-khmer animate-in fade-in duration-200"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={cn(
-          'w-full max-w-xl rounded-t-[28px] p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl border-t animate-in slide-in-from-bottom-6 duration-200 max-h-[85dvh] overflow-y-auto',
-          isLight
-            ? 'bg-[#f4f6fa] border-slate-200 text-slate-900'
-            : 'bg-[#0f172a] border-slate-700/80 text-white'
-        )}
+        className="w-full sm:max-w-lg bg-[#f3f4f6] dark:bg-[#0f172a] text-slate-900 dark:text-slate-100 rounded-t-[28px] sm:rounded-[28px] shadow-2xl border-t sm:border border-slate-200/80 dark:border-white/15 pb-6 pt-3 px-4 max-h-[88dvh] overflow-y-auto animate-in slide-in-from-bottom-6 duration-200"
       >
-        <div className="w-10 h-1.5 rounded-full bg-slate-400/50 mx-auto mb-3.5" />
-
-        {/* ACLEDA-style Segmented Tabs */}
-        <div className="flex items-center justify-between gap-2 mb-4">
-          <div
-            className={cn(
-              'grid grid-cols-2 p-1 rounded-full flex-1 border',
-              isLight ? 'bg-slate-200/80 border-slate-300/70' : 'bg-slate-800 border-slate-700'
-            )}
-          >
-            <button
-              type="button"
-              onClick={() => setTab('themes')}
-              className={cn(
-                'py-2 rounded-full text-xs font-bold transition-all',
-                tab === 'themes'
-                  ? isLight
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'bg-blue-600 text-white shadow-sm'
-                  : isLight
-                  ? 'text-slate-600'
-                  : 'text-slate-300'
-              )}
-            >
-              {isKm ? 'ទម្រង់' : 'Themes'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('display')}
-              className={cn(
-                'py-2 rounded-full text-xs font-bold transition-all',
-                tab === 'display'
-                  ? isLight
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'bg-blue-600 text-white shadow-sm'
-                  : isLight
-                  ? 'text-slate-600'
-                  : 'text-slate-300'
-              )}
-            >
-              {isKm ? 'ផ្ទាំងមុខងារ' : 'Display'}
-            </button>
-          </div>
-
+        <div className="flex items-center justify-between mb-3 px-1">
+          <div className="w-8" />
+          <div className="w-11 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
           <button
             type="button"
             onClick={onClose}
-            className={cn(
-              'w-9 h-9 rounded-full flex items-center justify-center shrink-0',
-              isLight
-                ? 'bg-slate-200/80 hover:bg-slate-300 text-slate-700'
-                : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-            )}
+            className="w-8 h-8 rounded-full bg-slate-200/80 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-300/80 transition-colors active:scale-95"
+            aria-label="Close"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {tab === 'themes' && (
-          <div className="space-y-3.5">
-            {/* Horizontal Phone-Mockup Preview Cards */}
-            <div
-              className={cn(
-                'rounded-3xl p-3.5 border overflow-x-auto scrollbar-thin',
-                isLight ? 'bg-white border-slate-200/90' : 'bg-[#162033] border-slate-700/70'
-              )}
-            >
-              <div className="flex items-stretch gap-3 min-w-max pb-1">
-                {activeThemes.map((preset) => {
-                  const isSelected = selectedTheme.id === preset.id;
+        <div className="max-w-xs mx-auto mb-4 bg-slate-200/90 dark:bg-slate-800/90 p-1 rounded-full grid grid-cols-2">
+          <button
+            type="button"
+            onClick={() => setSheetTab('themes')}
+            className={cn(
+              'py-2 px-4 rounded-full text-xs font-bold transition-all duration-200',
+              sheetTab === 'themes'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            )}
+          >
+            {isKh ? 'ទម្រង់' : 'Themes'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSheetTab('options')}
+            className={cn(
+              'py-2 px-4 rounded-full text-xs font-bold transition-all duration-200',
+              sheetTab === 'options'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            )}
+          >
+            {isKh ? 'ផ្ទាំងមុខងារ' : 'Display'}
+          </button>
+        </div>
+
+        {sheetTab === 'themes' ? (
+          <div className="space-y-3">
+            <div className="bg-white dark:bg-slate-900/90 rounded-2xl p-3.5 shadow-sm border border-slate-200/70 dark:border-white/10">
+              <div className="flex items-center justify-between mb-2.5 px-1">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <Palette className="h-3.5 w-3.5 text-amber-500" />
+                  {isKh ? 'ជ្រើសរើសផ្ទៃខាងក្រោយ App' : 'Choose App Theme'}
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  {visiblePresets.length} {isKh ? 'ម៉ូត' : 'styles'}
+                </span>
+              </div>
+
+              <div className="flex gap-3 overflow-x-auto pb-2 snap-x scrollbar-thin">
+                {visiblePresets.map((preset) => {
+                  const isSelected = pref.selectedPresetId === preset.id;
+                  const isLightCard = preset.mode === 'light';
+                  const hasBgImg = Boolean(preset.backgroundUrl);
+
                   return (
                     <button
                       key={preset.id}
                       type="button"
-                      onClick={() => handleSelectTheme(preset)}
-                      className="flex flex-col items-center gap-2 w-[92px] shrink-0 group text-center focus:outline-none"
+                      onClick={() =>
+                        onUpdatePref({
+                          ...pref,
+                          selectedPresetId: preset.id,
+                          modeOverride: 'auto'
+                        })
+                      }
+                      className="flex flex-col items-center gap-2 shrink-0 w-[108px] snap-start group active:scale-95 transition-transform"
                     >
                       <span
                         className={cn(
-                          'text-[11px] font-bold truncate w-full px-0.5',
+                          'text-[11px] font-semibold truncate w-full text-center transition-colors',
                           isSelected
-                            ? 'text-blue-600 dark:text-sky-400'
-                            : isLight
-                            ? 'text-slate-700'
-                            : 'text-slate-200'
+                            ? 'text-blue-600 dark:text-amber-400'
+                            : 'text-slate-700 dark:text-slate-300'
                         )}
                       >
-                        {isKm ? preset.nameKm : preset.nameEn}
+                        {isKh ? preset.nameKm : preset.nameEn || preset.nameKm}
                       </span>
 
                       <div
                         className={cn(
-                          'relative w-[84px] h-[148px] rounded-[18px] overflow-hidden border-2 transition-all shadow-md',
+                          'relative w-[96px] h-[168px] rounded-[18px] overflow-hidden border-[2.5px] transition-all duration-200 shadow-md',
                           isSelected
-                            ? 'border-blue-600 ring-2 ring-blue-500/30 scale-[1.03]'
-                            : isLight
-                            ? 'border-slate-200 group-hover:border-slate-300'
-                            : 'border-slate-700 group-hover:border-slate-500'
+                            ? 'border-blue-600 dark:border-amber-400 ring-2 ring-blue-500/25 dark:ring-amber-400/25 scale-[1.03]'
+                            : 'border-slate-200 dark:border-slate-700 group-hover:border-slate-400'
                         )}
-                        style={{ backgroundColor: preset.bgColor }}
                       >
-                        {preset.imageUrl && (
+                        {hasBgImg ? (
                           <img
-                            src={preset.imageUrl}
-                            alt=""
+                            src={preset.backgroundUrl}
+                            alt={preset.nameKm}
                             className="absolute inset-0 w-full h-full object-cover"
                           />
-                        )}
-                        <div
-                          className="absolute inset-0"
-                          style={{
-                            backgroundColor:
-                              preset.mode === 'light'
-                                ? `rgba(255,255,255,${preset.overlayOpacity})`
-                                : `rgba(4,12,29,${preset.overlayOpacity})`
-                          }}
-                        />
-
-                        {/* Mini Phone Mockup UI inside Card */}
-                        <div className="relative z-10 h-full p-2 flex flex-col justify-between">
-                          <div className="flex items-center justify-between">
-                            <div className="w-3 h-3 rounded-full bg-white/90 shadow-2xs" />
-                            <div
-                              className="w-4 h-2.5 rounded-sm"
-                              style={{ backgroundColor: preset.accentColor }}
-                            />
-                          </div>
-
+                        ) : (
                           <div
                             className={cn(
-                              'rounded-lg p-1.5 border space-y-1',
-                              preset.mode === 'light'
-                                ? 'bg-white/85 border-slate-200/80'
-                                : 'bg-slate-900/65 border-white/20'
+                              'absolute inset-0',
+                              isLightCard ? 'bg-white' : 'bg-[#091224]'
                             )}
-                          >
+                          />
+                        )}
+
+                        <div
+                          className={cn(
+                            'absolute inset-0',
+                            isLightCard
+                              ? hasBgImg
+                                ? 'bg-white/20'
+                                : 'bg-slate-50/90'
+                              : 'bg-[#050d21]/30'
+                          )}
+                        />
+
+                        <div className="relative z-10 h-full p-2 flex flex-col justify-between">
+                          <div className="flex items-center justify-between">
                             <div
                               className={cn(
-                                'h-1.5 w-10 rounded-full',
-                                preset.mode === 'light' ? 'bg-slate-700/70' : 'bg-white/75'
+                                'w-4 h-4 rounded-full',
+                                isLightCard ? 'bg-blue-900/80' : 'bg-amber-400/90'
                               )}
                             />
                             <div
                               className={cn(
-                                'h-1 w-7 rounded-full',
-                                preset.mode === 'light' ? 'bg-slate-400/70' : 'bg-white/40'
+                                'w-7 h-2 rounded-full',
+                                isLightCard ? 'bg-slate-700/35' : 'bg-white/40'
                               )}
                             />
                           </div>
 
-                          <div className="grid grid-cols-3 gap-1">
-                            {[0, 1, 2, 3, 4, 5].map((i) => (
+                          <div className="grid grid-cols-2 gap-1.5 my-auto">
+                            {[0, 1, 2, 3].map((idx) => (
                               <div
-                                key={i}
+                                key={idx}
                                 className={cn(
-                                  'h-4 rounded-md border',
-                                  preset.mode === 'light'
-                                    ? 'bg-white/80 border-slate-200/80'
-                                    : 'bg-slate-900/60 border-white/20'
+                                  'h-8 rounded-lg border backdrop-blur-xs',
+                                  isLightCard
+                                    ? 'bg-white/75 border-white/85'
+                                    : 'bg-slate-900/55 border-white/20'
                                 )}
                               />
                             ))}
                           </div>
 
-                          <div className="flex items-center justify-center gap-1 pt-0.5">
-                            <span
-                              className="w-1.5 h-1.5 rounded-full"
-                              style={{ backgroundColor: preset.accentColor }}
-                            />
-                            <span className="w-1 h-1 rounded-full bg-slate-400/60" />
-                            <span className="w-1 h-1 rounded-full bg-slate-400/60" />
-                          </div>
+                          <div
+                            className={cn(
+                              'h-4 rounded-full border mx-1',
+                              isLightCard
+                                ? 'bg-white/85 border-slate-200'
+                                : 'bg-slate-900/80 border-white/20'
+                            )}
+                          />
                         </div>
 
                         {isSelected && (
-                          <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center shadow z-20">
+                          <div className="absolute top-1.5 right-1.5 z-20 w-5 h-5 rounded-full bg-blue-600 dark:bg-amber-400 text-white dark:text-slate-950 flex items-center justify-center shadow">
                             <Check className="h-3 w-3 stroke-[3]" />
                           </div>
                         )}
@@ -692,208 +1108,181 @@ function BipaThemePickerSheet({
               </div>
             </div>
 
-            {/* Expandable Font Size Row */}
-            <div
-              className={cn(
-                'rounded-2xl border overflow-hidden',
-                isLight ? 'bg-white border-slate-200/90' : 'bg-[#162033] border-slate-700/70'
-              )}
-            >
+            <div className="bg-white dark:bg-slate-900/90 rounded-2xl shadow-sm border border-slate-200/70 dark:border-white/10 overflow-hidden">
               <button
                 type="button"
-                onClick={() => setShowFontSlider((v) => !v)}
-                className="w-full px-4 py-3 flex items-center justify-between text-left"
+                onClick={() => setShowFontSizeDrawer((v) => !v)}
+                className="w-full p-3.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
-                    <Type className="h-4 w-4" />
+                  <div className="w-9 h-9 rounded-xl bg-blue-700 text-white flex items-center justify-center text-xs font-bold shadow-xs">
+                    កក
                   </div>
-                  <div>
-                    <p className="text-xs font-bold">
-                      {isKm ? 'ទំហំអក្សរ' : 'Font Size'}
-                    </p>
-                    <p className="text-[10.5px] text-slate-400">
-                      {Math.round(userPref.fontScale * 100)}%
-                    </p>
+                  <div className="text-left">
+                    <span className="text-xs font-bold block">
+                      {isKh ? 'ទំហំអក្សរ' : 'Font Size'}
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {fontSizeLabel}
+                    </span>
                   </div>
                 </div>
-                <span className="text-xs font-bold text-amber-500">
-                  {showFontSlider ? '▲' : '▶'}
-                </span>
+                <ChevronRight
+                  className={cn(
+                    'h-4 w-4 text-amber-500 transition-transform',
+                    showFontSizeDrawer ? 'rotate-90' : ''
+                  )}
+                />
               </button>
 
-              {showFontSlider && (
-                <div className="px-4 pb-3.5 pt-1 grid grid-cols-4 gap-2 border-t border-slate-200/70 dark:border-slate-700/60">
-                  {fontOptions.map((opt) => {
-                    const active = Math.abs(userPref.fontScale - opt.scale) < 0.02;
-                    return (
-                      <button
-                        key={opt.scale}
-                        type="button"
-                        onClick={() => onSavePref({ ...userPref, fontScale: opt.scale })}
-                        className={cn(
-                          'py-2 rounded-xl text-[11px] font-bold border transition-all',
-                          active
-                            ? 'bg-blue-600 text-white border-blue-500 shadow'
-                            : isLight
-                            ? 'bg-slate-50 border-slate-200 text-slate-700'
-                            : 'bg-slate-800/80 border-slate-700 text-slate-200'
-                        )}
-                      >
-                        {isKm ? opt.labelKm : opt.labelEn}
-                      </button>
-                    );
-                  })}
+              {showFontSizeDrawer && (
+                <div className="px-3.5 pb-3.5 pt-1 grid grid-cols-3 gap-2 border-t border-slate-100 dark:border-white/10">
+                  {(
+                    [
+                      { key: 'small', km: 'តូច', en: 'Small' },
+                      { key: 'medium', km: 'មធ្យម', en: 'Medium' },
+                      { key: 'large', km: 'ធំ', en: 'Large' }
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => onUpdatePref({ ...pref, fontSize: opt.key })}
+                      className={cn(
+                        'py-2 px-3 rounded-xl text-xs font-semibold border transition-all active:scale-95',
+                        pref.fontSize === opt.key
+                          ? 'bg-blue-600 text-white border-blue-600 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-400'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-transparent'
+                      )}
+                    >
+                      {isKh ? opt.km : opt.en}
+                    </button>
+                  ))}
                 </div>
               )}
-            </div>
-
-            {/* Safe Built-in Fallback Reset Strip */}
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleSelectTheme(BUILT_IN_FALLBACK_THEMES[0])}
-                className={cn(
-                  'px-3 py-2.5 rounded-2xl border text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95',
-                  isLight
-                    ? 'bg-slate-900 text-white border-slate-800'
-                    : 'bg-slate-800 text-white border-slate-700'
-                )}
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>{isKm ? 'ពណ៌ដើម App' : 'Default Dark'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelectTheme(BUILT_IN_FALLBACK_THEMES[1])}
-                className="px-3 py-2.5 rounded-2xl border bg-white text-slate-900 border-slate-300 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-xs"
-              >
-                <Sun className="h-3.5 w-3.5 text-amber-500" />
-                <span>{isKm ? 'ពណ៌ស (Light)' : 'Pure White'}</span>
-              </button>
             </div>
           </div>
-        )}
-
-        {tab === 'display' && (
+        ) : (
           <div className="space-y-3">
-            {/* Light / Dark Mode Switch */}
-            <div
-              className={cn(
-                'rounded-2xl p-3.5 border flex items-center justify-between',
-                isLight ? 'bg-white border-slate-200/90' : 'bg-[#162033] border-slate-700/70'
-              )}
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center">
-                  {effectiveMode === 'light' ? (
-                    <Sun className="h-4 w-4" />
-                  ) : (
-                    <Moon className="h-4 w-4" />
-                  )}
-                </div>
-                <div>
-                  <p className="text-xs font-bold">{isKm ? 'ម៉ូតពណ៌ផ្ទៃ' : 'Color Mode'}</p>
-                  <p className="text-[10.5px] text-slate-400">
-                    {effectiveMode === 'light'
-                      ? isKm
-                        ? 'ពណ៌ភ្លឺ (Light Mode)'
-                        : 'Light Mode'
-                      : isKm
-                      ? 'ពណ៌ងងឹត (Dark Mode)'
-                      : 'Dark Mode'}
-                  </p>
-                </div>
+            {/* Appearance Light / Dark Override */}
+            <div className="bg-white dark:bg-slate-900/90 rounded-2xl p-3.5 shadow-sm border border-slate-200/70 dark:border-white/10 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold">
+                <Sliders className="h-3.5 w-3.5 text-blue-600 dark:text-amber-400" />
+                <span>{isKh ? 'ពន្លឺអេក្រង់ (Light / Dark Mode)' : 'Appearance Mode'}</span>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { key: 'auto', km: 'តាមម៉ូត', en: 'Auto', icon: Palette },
+                    { key: 'light', km: 'ពន្លឺភ្លឺ (Light)', en: 'Light', icon: Sun },
+                    { key: 'dark', km: 'ពណ៌ងងឹត (Dark)', en: 'Dark', icon: Moon }
+                  ] as const
+                ).map((item) => {
+                  const IconComp = item.icon;
+                  const active = pref.modeOverride === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => onUpdatePref({ ...pref, modeOverride: item.key })}
+                      className={cn(
+                        'py-2.5 px-2 rounded-xl text-[11px] font-semibold border flex flex-col items-center gap-1 transition-all active:scale-95',
+                        active
+                          ? 'bg-blue-600 text-white border-blue-600 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-400 shadow-sm'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-transparent'
+                      )}
+                    >
+                      <IconComp className="h-4 w-4" />
+                      <span>{isKh ? item.km : item.en}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Card Glass vs Solid Selector */}
+            <div className="bg-white dark:bg-slate-900/90 rounded-2xl p-3.5 shadow-sm border border-slate-200/70 dark:border-white/10 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold">
+                <Layers className="h-3.5 w-3.5 text-emerald-500" />
+                <span>{isKh ? 'រចនាបថផ្ទៃកាតខាងមុខ' : 'Foreground Card Style'}</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => onSavePref({ ...userPref, modeOverride: 'light' })}
+                  onClick={() => onUpdatePref({ ...pref, cardStyle: 'glass' })}
                   className={cn(
-                    'px-3 py-1.5 rounded-xl text-[11px] font-bold border',
-                    effectiveMode === 'light'
-                      ? 'bg-blue-600 text-white border-blue-500'
-                      : isLight
-                      ? 'bg-slate-100 border-slate-200 text-slate-600'
-                      : 'bg-slate-800 border-slate-700 text-slate-300'
+                    'py-2.5 px-3 rounded-xl text-xs font-semibold border transition-all active:scale-95',
+                    pref.cardStyle === 'glass'
+                      ? 'bg-blue-600 text-white border-blue-600 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-400 shadow-sm'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-transparent'
                   )}
                 >
-                  Light
+                  {isKh ? 'ថ្លាស្អាត (Glass)' : 'Frosted Glass'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => onSavePref({ ...userPref, modeOverride: 'dark' })}
+                  onClick={() => onUpdatePref({ ...pref, cardStyle: 'solid' })}
                   className={cn(
-                    'px-3 py-1.5 rounded-xl text-[11px] font-bold border',
-                    effectiveMode === 'dark'
-                      ? 'bg-blue-600 text-white border-blue-500'
-                      : isLight
-                      ? 'bg-slate-100 border-slate-200 text-slate-600'
-                      : 'bg-slate-800 border-slate-700 text-slate-300'
+                    'py-2.5 px-3 rounded-xl text-xs font-semibold border transition-all active:scale-95',
+                    pref.cardStyle === 'solid'
+                      ? 'bg-blue-600 text-white border-blue-600 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-400 shadow-sm'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-transparent'
                   )}
                 >
-                  Dark
+                  {isKh ? 'ច្បាស់ក្រាស់ (Solid)' : 'Crisp Solid'}
                 </button>
               </div>
             </div>
 
-            {/* Card Style Switch: Glass vs Solid */}
-            <div
-              className={cn(
-                'rounded-2xl p-3.5 border flex items-center justify-between',
-                isLight ? 'bg-white border-slate-200/90' : 'bg-[#162033] border-slate-700/70'
+            <div className="bg-white dark:bg-slate-900/90 rounded-2xl shadow-sm border border-slate-200/70 dark:border-white/10 divide-y divide-slate-100 dark:divide-white/10 overflow-hidden">
+              {cms.festival.enabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onTriggerFestivalPreview();
+                  }}
+                  className="w-full p-3.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                      <Sparkles className="h-4 w-4" />
+                    </div>
+                    <div className="text-left">
+                      <span className="text-xs font-bold block">
+                        {isKh ? 'មើលផ្ទាំងបុណ្យទានម្តងទៀត' : 'View Holiday Greeting'}
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {cms.festival.titleKm}
+                      </span>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-slate-400" />
+                </button>
               )}
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center">
-                  <Layers className="h-4 w-4" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold">{isKm ? 'ស្ទីលកាតមុខងារ' : 'Card Style'}</p>
-                  <p className="text-[10.5px] text-slate-400">
-                    {effectiveCardStyle === 'glass'
-                      ? isKm
-                        ? 'កញ្ចក់ថ្លា (Glass)'
-                        : 'Glassmorphism'
-                      : isKm
-                      ? 'ពណ៌រឹងច្បាស់ (Solid)'
-                      : 'Solid Crisp'}
-                  </p>
-                </div>
-              </div>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onSavePref({ ...userPref, cardStyleOverride: 'glass' })}
-                  className={cn(
-                    'px-3 py-1.5 rounded-xl text-[11px] font-bold border',
-                    effectiveCardStyle === 'glass'
-                      ? 'bg-blue-600 text-white border-blue-500'
-                      : isLight
-                      ? 'bg-slate-100 border-slate-200 text-slate-600'
-                      : 'bg-slate-800 border-slate-700 text-slate-300'
-                  )}
-                >
-                  {isKm ? 'កញ្ចក់' : 'Glass'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSavePref({ ...userPref, cardStyleOverride: 'solid' })}
-                  className={cn(
-                    'px-3 py-1.5 rounded-xl text-[11px] font-bold border',
-                    effectiveCardStyle === 'solid'
-                      ? 'bg-blue-600 text-white border-blue-500'
-                      : isLight
-                      ? 'bg-slate-100 border-slate-200 text-slate-600'
-                      : 'bg-slate-800 border-slate-700 text-slate-300'
-                  )}
-                >
-                  {isKm ? 'ធម្មតា' : 'Solid'}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => onUpdatePref({ ...DEFAULT_USER_PREF })}
+                className="w-full p-3.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                    <RotateCcw className="h-4 w-4" />
+                  </div>
+                  <div className="text-left">
+                    <span className="text-xs font-bold block">
+                      {isKh ? 'ត្រឡប់ទៅពណ៌ដើមវិញ' : 'Reset to Default'}
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {isKh ? 'ប្រើពេលមានបញ្ហារូបភាពឬពណ៌' : 'Safe default style'}
+                    </span>
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              </button>
             </div>
           </div>
         )}
@@ -903,398 +1292,534 @@ function BipaThemePickerSheet({
   );
 }
 
-/* ============================================================================
- * 3. GLOBAL THEME, LIGHT MODE ADAPTER, DASHBOARD BUTTON INJECTOR & SPLASH RUNTIME
- * ============================================================================ */
+// ---------------------------------------------------------------------------
+// 5. GLOBAL RUNTIME (Splash + Background + Adaptive Glass Cards + Clear Header)
+// ---------------------------------------------------------------------------
 export function BipaThemeAndFestivalRuntime() {
-  const { user } = useAuth();
   const { lang } = useI18n();
   const { setTheme } = useTheme();
+  const isKh = lang === 'km';
 
-  const [cms, setCms] = useState<BipaThemeAndFestivalCmsPayload>(() => loadCachedCmsPayload());
-  const [userPref, setUserPref] = useState<UserPersonalizationPref>(() =>
-    loadUserPersonalization(user?.id)
-  );
+  const [cms, setCms] = useState<BipaThemeCmsPayload>(() => loadCmsFromCacheOrDefault());
+  const [pref, setPref] = useState<UserThemePreferences>(() => loadUserPreferences());
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [showSplash, setShowSplash] = useState(false);
 
-  // Load latest CMS config & sync across tabs
+  const [splashPhase, setSplashPhase] = useState<'checking' | 'showing' | 'exiting' | 'done'>(
+    () => {
+      if (hasCompletedBootSplashThisLoad || isFestivalSuppressedRoute()) {
+        return 'done';
+      }
+      const cached = peekCachedCms();
+      if (cached) {
+        return cached.festival.enabled ? 'showing' : 'done';
+      }
+      return 'checking';
+    }
+  );
+  const initialSplashPhaseRef = useRef(splashPhase);
+
+  const [manualPreviewKey, setManualPreviewKey] = useState<number | null>(null);
+
+  const activePreset = useMemo(() => {
+    const enabledList = cms.presets.filter((p) => p.enabled !== false);
+    return (
+      enabledList.find((p) => p.id === pref.selectedPresetId) ||
+      BUILTIN_SAFE_PRESETS.find((p) => p.id === pref.selectedPresetId) ||
+      BUILTIN_SAFE_PRESETS[0]
+    );
+  }, [cms.presets, pref.selectedPresetId]);
+
+  const effectiveMode: ThemeBaseMode = useMemo(() => {
+    if (pref.modeOverride === 'light' || pref.modeOverride === 'dark') {
+      return pref.modeOverride;
+    }
+    return activePreset.mode;
+  }, [pref.modeOverride, activePreset.mode]);
+
+  const isPureWhite =
+    activePreset.id === 'bipa-pure-white' && pref.modeOverride !== 'dark';
+
+  useLayoutEffect(() => {
+    ensureBootLockStyleElement();
+
+    if (bootOrphanTimerId !== null) {
+      window.clearTimeout(bootOrphanTimerId);
+      bootOrphanTimerId = null;
+    }
+
+    const rootEl = document.documentElement;
+    if (splashPhase === 'checking' || splashPhase === 'showing' || manualPreviewKey !== null) {
+      rootEl.setAttribute('data-bipa-splash-open', 'true');
+    } else if (splashPhase === 'exiting') {
+      rootEl.setAttribute('data-bipa-splash-open', 'exiting');
+    } else {
+      rootEl.removeAttribute('data-bipa-splash-open');
+    }
+  }, [splashPhase, manualPreviewKey]);
+
   useEffect(() => {
     let active = true;
-    const syncCms = async () => {
-      const fresh = await fetchThemeCmsFromDb();
-      if (!active) return;
+    const startPhase = initialSplashPhaseRef.current;
+
+    const safetyTimeout =
+      startPhase === 'checking'
+        ? window.setTimeout(() => {
+            if (!active) return;
+            setSplashPhase((prev) => {
+              if (prev === 'checking') {
+                hasCompletedBootSplashThisLoad = true;
+                return 'done';
+              }
+              return prev;
+            });
+          }, 900)
+        : null;
+
+    fetchThemeCmsFromDb().then((fresh) => {
+      if (!active || !fresh) return;
       setCms(fresh);
 
-      if (fresh.festival.enabled) {
-        const seenStamp = sessionStorage.getItem(BIPA_SPLASH_SESSION_KEY);
-        if (seenStamp !== fresh.festival.versionStamp) {
-          sessionStorage.setItem(BIPA_SPLASH_SESSION_KEY, fresh.festival.versionStamp);
-          setShowSplash(true);
-        }
+      const suppressed = isFestivalSuppressedRoute();
+
+      if (fresh.festival.enabled && !suppressed) {
+        setSplashPhase((prev) => {
+          if (prev === 'checking') return 'showing';
+          if (
+            prev === 'done' &&
+            !hasCompletedBootSplashThisLoad &&
+            !hasShownLateEnableSplashThisLoad
+          ) {
+            hasShownLateEnableSplashThisLoad = true;
+            return 'showing';
+          }
+          return prev;
+        });
+      } else {
+        setSplashPhase((prev) => {
+          if (prev === 'checking') {
+            hasCompletedBootSplashThisLoad = true;
+            return 'done';
+          }
+          return prev;
+        });
       }
-    };
-    syncCms();
-
-    const onCmsUpdated = () => {
-      setCms(loadCachedCmsPayload());
-      fetchThemeCmsFromDb().then(setCms);
-    };
-    const onOpenPicker = () => setPickerOpen(true);
-    const onPreviewSplash = () => setShowSplash(true);
-
-    let bc: BroadcastChannel | null = null;
-    try {
-      bc = new BroadcastChannel('bipa_theme_sync_v1');
-      bc.onmessage = () => onCmsUpdated();
-    } catch {}
-
-    window.addEventListener('bipa-theme-cms-updated', onCmsUpdated);
-    window.addEventListener('open-bipa-theme-picker', onOpenPicker);
-    window.addEventListener('preview-bipa-festival-splash', onPreviewSplash);
+    });
 
     return () => {
       active = false;
-      window.removeEventListener('bipa-theme-cms-updated', onCmsUpdated);
-      window.removeEventListener('open-bipa-theme-picker', onOpenPicker);
-      window.removeEventListener('preview-bipa-festival-splash', onPreviewSplash);
-      bc?.close();
+      if (safetyTimeout !== null) window.clearTimeout(safetyTimeout);
     };
   }, []);
 
-  // Sync per-user preferences when user changes
   useEffect(() => {
-    setUserPref(loadUserPersonalization(user?.id));
-    const onPrefUpdated = () => setUserPref(loadUserPersonalization(user?.id));
-    window.addEventListener('bipa-user-pref-updated', onPrefUpdated);
-    return () => window.removeEventListener('bipa-user-pref-updated', onPrefUpdated);
-  }, [user?.id]);
-
-  const activeThemes = useMemo(
-    () => cms.themes.filter((t) => t.isActive !== false),
-    [cms.themes]
-  );
-
-  const selectedTheme = useMemo(
-    () => activeThemes.find((t) => t.id === userPref.themeId) || BUILT_IN_FALLBACK_THEMES[0],
-    [activeThemes, userPref.themeId]
-  );
-
-  const effectiveMode: 'light' | 'dark' = userPref.modeOverride || selectedTheme.mode;
-  const effectiveCardStyle: 'glass' | 'solid' =
-    userPref.cardStyleOverride || selectedTheme.cardStyle;
-
-  // Apply theme mode, html background, font scaling & color-scheme
-  useEffect(() => {
-    setTheme(effectiveMode);
-    const html = document.documentElement;
-    html.style.backgroundColor =
-      effectiveMode === 'light' ? selectedTheme.bgColor || '#ffffff' : selectedTheme.bgColor || '#091224';
-    html.style.colorScheme = effectiveMode;
-    html.style.fontSize = `${Math.round(userPref.fontScale * 100)}%`;
-    html.setAttribute('data-bipa-card-style', effectiveCardStyle);
-  }, [effectiveMode, effectiveCardStyle, selectedTheme.bgColor, userPref.fontScale, setTheme]);
-
-  // Inject prominent "ប្តូររូបរាង App & ទំហំអក្សរ" row inside គ្រប់គ្រង (/dashboard) App Settings card
-  useEffect(() => {
-    const injectDashboardRow = () => {
-      const container = document.getElementById('bipa-dashboard-scroll-container');
-      if (!container) return;
-
-      const headings = Array.from(container.querySelectorAll('h2')) as HTMLElement[];
-      const settingsHeading = headings.find((h) => {
-        const txt = (h.textContent || '').trim();
-        return txt.includes('ការកំណត់កម្មវិធី') || txt.includes('App Settings');
-      });
-      if (!settingsHeading) return;
-
-      const settingsCard = settingsHeading.nextElementSibling as HTMLElement | null;
-      if (!settingsCard) return;
-
-      let row = document.getElementById('bipa-dashboard-theme-picker-row') as HTMLButtonElement | null;
-      const isKm = lang === 'km';
-      const themeName = isKm ? selectedTheme.nameKm : selectedTheme.nameEn;
-
-      if (!row) {
-        row = document.createElement('button');
-        row.type = 'button';
-        row.id = 'bipa-dashboard-theme-picker-row';
-        row.className =
-          'w-full p-3.5 flex items-center justify-between hover:bg-white/10 transition-colors text-left cursor-pointer';
-        settingsCard.insertBefore(row, settingsCard.firstChild);
-      }
-
-      row.innerHTML = `
-        <div class="flex items-center gap-3 min-w-0">
-          <div class="w-9 h-9 rounded-full bg-gradient-to-br from-fuchsia-500 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
-          </div>
-          <div class="min-w-0">
-            <p class="text-xs text-white font-bold drop-shadow-2xs truncate">
-              ${isKm ? 'ប្តូររូបរាង App & ទំហំអក្សរ' : 'App Theme & Font Size'}
-            </p>
-            <p class="text-[10.5px] text-sky-200 truncate">
-              ${themeName} • ${Math.round(userPref.fontScale * 100)}%
-            </p>
-          </div>
-        </div>
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4 text-sky-200/80 shrink-0"><path d="m9 18 6-6-6-6"/></svg>
-      `;
-
-      row.onclick = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setPickerOpen(true);
-      };
+    const handleOpenPicker = () => setPickerOpen(true);
+    const handlePreviewFestival = () => setManualPreviewKey(Date.now());
+    const handleCmsUpdated = (e: Event) => {
+      const custom = e as CustomEvent<BipaThemeCmsPayload>;
+      setCms(custom.detail || loadCmsFromCacheOrDefault());
+    };
+    const handlePrefUpdated = (e: Event) => {
+      const custom = e as CustomEvent<UserThemePreferences>;
+      setPref(custom.detail || loadUserPreferences());
     };
 
-    injectDashboardRow();
-    const timer = window.setInterval(injectDashboardRow, 350);
-    return () => window.clearInterval(timer);
-  }, [lang, selectedTheme.nameKm, selectedTheme.nameEn, userPref.fontScale]);
+    window.addEventListener(THEME_OPEN_EVENT, handleOpenPicker);
+    window.addEventListener(FESTIVAL_PREVIEW_EVENT, handlePreviewFestival);
+    window.addEventListener(CMS_UPDATED_EVENT, handleCmsUpdated);
+    window.addEventListener(PREF_UPDATED_EVENT, handlePrefUpdated);
 
-  const handleSaveUserPref = (next: UserPersonalizationPref) => {
-    setUserPref(next);
-    saveUserPersonalization(next, user?.id);
-  };
+    return () => {
+      window.removeEventListener(THEME_OPEN_EVENT, handleOpenPicker);
+      window.removeEventListener(FESTIVAL_PREVIEW_EVENT, handlePreviewFestival);
+      window.removeEventListener(CMS_UPDATED_EVENT, handleCmsUpdated);
+      window.removeEventListener(PREF_UPDATED_EVENT, handlePrefUpdated);
+    };
+  }, []);
 
-  const bgIsPureWhite = !selectedTheme.imageUrl && effectiveMode === 'light';
+  useEffect(() => {
+    const rootEl = document.documentElement;
+    rootEl.setAttribute('data-bipa-mode', effectiveMode);
+    rootEl.setAttribute('data-bipa-font-size', pref.fontSize);
+    rootEl.setAttribute('data-bipa-card-style', pref.cardStyle);
+
+    setTheme(effectiveMode);
+
+    let metaTheme = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
+    if (!metaTheme) {
+      metaTheme = document.createElement('meta');
+      metaTheme.name = 'theme-color';
+      document.head.appendChild(metaTheme);
+    }
+    metaTheme.content = effectiveMode === 'light' ? '#f8fafc' : '#070f22';
+  }, [effectiveMode, pref.cardStyle, pref.fontSize, setTheme]);
+
+  // Inject "រូបរាង App & ផ្ទៃខាងក្រោយ" row inside "ការកំណត់កម្មវិធី" (inside គ្រប់គ្រង)
+  useEffect(() => {
+    const injectThemeRowIntoSettings = () => {
+      const themeTitle = isKh ? 'រូបរាង App & ផ្ទៃខាងក្រោយ' : 'App Theme & Wallpaper';
+      const themeDesc = isKh ? activePreset.nameKm : activePreset.nameEn || activePreset.nameKm;
+
+      const headings = Array.from(document.querySelectorAll('h2')) as HTMLElement[];
+      const settingsHeading = headings.find((h) => {
+        const txt = (h.textContent || '').trim();
+        return txt === 'ការកំណត់កម្មវិធី' || txt === 'App Settings';
+      });
+
+      if (!settingsHeading) return;
+      const cardContainer = settingsHeading.nextElementSibling as HTMLElement | null;
+      if (!cardContainer) return;
+
+      const existing = document.getElementById('bipa-injected-theme-settings-row');
+      if (existing && cardContainer.contains(existing)) {
+        const titleEl = existing.querySelector('[data-bipa-theme-title]');
+        const subEl = existing.querySelector('[data-bipa-theme-sub]');
+        if (titleEl) titleEl.textContent = themeTitle;
+        if (subEl) subEl.textContent = themeDesc;
+        return;
+      }
+      if (existing) existing.remove();
+
+      const rowBtn = document.createElement('button');
+      rowBtn.type = 'button';
+      rowBtn.id = 'bipa-injected-theme-settings-row';
+      rowBtn.className =
+        'w-full p-3.5 flex items-center justify-between hover:bg-white/10 transition-colors text-left';
+      rowBtn.innerHTML = `
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-full bg-gradient-to-br from-fuchsia-500 to-amber-500 text-white flex items-center justify-center shrink-0 shadow">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+          </div>
+          <div class="min-w-0">
+            <p data-bipa-theme-title class="text-xs text-white drop-shadow-2xs truncate">${themeTitle}</p>
+            <p data-bipa-theme-sub class="text-[10.5px] text-sky-200 truncate">${themeDesc}</p>
+          </div>
+        </div>
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-sky-200/80 shrink-0"><path d="m9 18 6-6-6-6"/></svg>
+      `;
+      rowBtn.onclick = (e) => {
+        e.preventDefault();
+        openBipaThemePicker();
+      };
+
+      cardContainer.insertBefore(rowBtn, cardContainer.firstChild);
+    };
+
+    injectThemeRowIntoSettings();
+    const interval = window.setInterval(injectThemeRowIntoSettings, 300);
+    return () => window.clearInterval(interval);
+  }, [activePreset.nameEn, activePreset.nameKm, isKh]);
+
+  const handleUpdatePref = useCallback((next: UserThemePreferences) => {
+    setPref(next);
+    saveUserPreferences(next);
+  }, []);
+
+  const handleBootStartExit = useCallback(() => {
+    setSplashPhase('exiting');
+  }, []);
+
+  const handleBootComplete = useCallback(() => {
+    hasCompletedBootSplashThisLoad = true;
+    try {
+      sessionStorage.setItem(FESTIVAL_SEEN_SESSION_KEY, cms.festival.versionStamp || '1');
+    } catch {}
+    setSplashPhase('done');
+  }, [cms.festival.versionStamp]);
+
+  const dynamicThemeCss = useMemo(() => {
+    const fontPx =
+      pref.fontSize === 'small' ? '14.5px' : pref.fontSize === 'large' ? '17.5px' : '16px';
+    const isGlass = pref.cardStyle !== 'solid';
+
+    // Dark Mode card & navigation surfaces
+    const darkCardBg = isGlass ? 'rgba(11, 22, 46, 0.56)' : 'rgba(15, 25, 48, 0.88)';
+    const darkCardBorder = isGlass ? 'rgba(255, 255, 255, 0.14)' : 'rgba(148, 163, 184, 0.22)';
+    const darkBlur = isGlass ? 'blur(18px) saturate(145%)' : 'blur(8px)';
+
+    // Light Mode card & navigation surfaces
+    const lightCardBg = isPureWhite
+      ? isGlass
+        ? 'rgba(255, 255, 255, 0.86)'
+        : '#ffffff'
+      : isGlass
+      ? 'rgba(255, 255, 255, 0.72)'
+      : 'rgba(255, 255, 255, 0.94)';
+    const lightCardBorder = isPureWhite
+      ? 'rgba(203, 213, 225, 0.75)'
+      : 'rgba(255, 255, 255, 0.82)';
+    const lightBlur = isGlass ? 'blur(18px) saturate(165%)' : 'blur(8px)';
+
+    const baseRules = `
+      html {
+        font-size: ${fontPx} !important;
+        transition: background-color 280ms ease;
+      }
+      #root {
+        position: relative !important;
+        z-index: 1 !important;
+        background: transparent !important;
+        background-color: transparent !important;
+      }
+      body, .min-h-screen {
+        background-color: transparent !important;
+      }
+      #bipa-master-bg {
+        display: none !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+      }
+      /* Smooth transition when switching themes/modes */
+      main [class*="rounded-"],
+      .bipa-single-overlay-box [class*="rounded-"],
+      header.fixed.top-0,
+      nav.md\\:hidden.fixed.bottom-0 {
+        transition: background-color 260ms ease, background 260ms ease, border-color 260ms ease, color 200ms ease, box-shadow 260ms ease;
+      }
+
+      /* Eliminate cloudy milky white blur band on iOS Safari top header */
+      header.fixed.top-0 {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+        border-bottom: none !important;
+        box-shadow: none !important;
+      }
+    `;
+
+    if (effectiveMode === 'light') {
+      return `
+        ${baseRules}
+        html {
+          background-color: ${isPureWhite ? '#f8fafc' : '#eef3fa'} !important;
+        }
+        html[data-bipa-mode="light"] body {
+          color: #0f172a !important;
+        }
+        /* Clean top gradient header in Light Mode (zero foggy white blur on iOS) */
+        html[data-bipa-mode="light"] header.fixed.top-0 {
+          background: linear-gradient(180deg, rgba(248, 250, 252, 0.92) 0%, rgba(248, 250, 252, 0.65) 70%, rgba(248, 250, 252, 0) 100%) !important;
+          color: #0f172a !important;
+        }
+        html[data-bipa-mode="light"] header.fixed.top-0 .text-white,
+        html[data-bipa-mode="light"] header.fixed.top-0 .font-moul-kh {
+          color: #0f172a !important;
+          text-shadow: 0 1px 2px rgba(255, 255, 255, 0.85) !important;
+        }
+        html[data-bipa-mode="light"] header.fixed.top-0 button[aria-label="Scan QR"] svg {
+          color: #1d4ed8 !important;
+        }
+
+        /* Crisp floating mobile bottom dock in Light Mode */
+        html[data-bipa-mode="light"] nav.md\\:hidden.fixed.bottom-0 {
+          background-color: rgba(255, 255, 255, 0.88) !important;
+          -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+          backdrop-filter: blur(18px) saturate(160%) !important;
+          border-color: rgba(203, 213, 225, 0.72) !important;
+          box-shadow: 0 10px 30px -6px rgba(15, 23, 42, 0.16) !important;
+        }
+
+        /* Harmonious Frosted Pearl Glass Cards across all Light Mode pages */
+        html[data-bipa-mode="light"] main .bg-white:not(button):not(a):not(input):not(select):not(textarea),
+        html[data-bipa-mode="light"] main .bg-white\\/90:not(button):not(a),
+        html[data-bipa-mode="light"] main .bg-white\\/80:not(button):not(a),
+        html[data-bipa-mode="light"] main .bg-white\\/70:not(button):not(a),
+        html[data-bipa-mode="light"] main .bg-card:not(button):not(a),
+        html[data-bipa-mode="light"] .bipa-single-overlay-box .bg-\\[\\#091e42\\]\\/55,
+        html[data-bipa-mode="light"] .bipa-single-overlay-box .bg-\\[\\#091e42\\]\\/60,
+        html[data-bipa-mode="light"] .bipa-single-overlay-box .bg-\\[\\#091e42\\]\\/70,
+        html[data-bipa-mode="light"] .bipa-single-overlay-box .bg-\\[\\#091224\\]\\/80 {
+          background-color: ${lightCardBg} !important;
+          -webkit-backdrop-filter: ${lightBlur} !important;
+          backdrop-filter: ${lightBlur} !important;
+          border-color: ${lightCardBorder} !important;
+          box-shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+          color: #0f172a !important;
+        }
+
+        /* Keep popup modals crisp & opaque */
+        html[data-bipa-mode="light"] main div.fixed.inset-0 > div,
+        html[data-bipa-mode="light"] .bipa-single-overlay-box div.fixed.inset-0 > div {
+          background-color: #ffffff !important;
+        }
+
+        /* Protect white text inside colorful gradient cards & action buttons */
+        html[data-bipa-mode="light"] .bipa-single-overlay-box .text-white:not(button):not([class*="bg-gradient-"] *) {
+          color: #0f172a !important;
+        }
+        html[data-bipa-mode="light"] main > div > section > h2,
+        html[data-bipa-mode="light"] main h1 {
+          color: #0f172a !important;
+          text-shadow: 0 1px 6px rgba(255, 255, 255, 0.85);
+        }
+        html[data-bipa-mode="light"] .text-sky-100,
+        html[data-bipa-mode="light"] .text-sky-100\\/95,
+        html[data-bipa-mode="light"] .text-sky-200,
+        html[data-bipa-mode="light"] .text-sky-200\\/80,
+        html[data-bipa-mode="light"] .text-sky-200\\/90 {
+          color: #475569 !important;
+        }
+        html[data-bipa-mode="light"] footer {
+          background-color: rgba(255, 255, 255, 0.82) !important;
+          -webkit-backdrop-filter: blur(16px) !important;
+          backdrop-filter: blur(16px) !important;
+          color: #334155 !important;
+          border-top: 1px solid rgba(203, 213, 225, 0.55) !important;
+        }
+      `;
+    }
+
+    return `
+      ${baseRules}
+      html {
+        background-color: #070f22 !important;
+      }
+      /* Smooth dark fade top header (zero cloudy white fog on iPhone) */
+      html[data-bipa-mode="dark"] header.fixed.top-0 {
+        background: linear-gradient(180deg, rgba(6, 13, 30, 0.86) 0%, rgba(6, 13, 30, 0.52) 68%, rgba(6, 13, 30, 0) 100%) !important;
+      }
+      html[data-bipa-mode="dark"] header.fixed.top-0 .font-moul-kh {
+        text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65) !important;
+      }
+
+      /* Smoked sapphire mobile bottom dock in Dark Mode */
+      html[data-bipa-mode="dark"] nav.md\\:hidden.fixed.bottom-0 {
+        background-color: rgba(8, 17, 36, 0.82) !important;
+        -webkit-backdrop-filter: blur(18px) saturate(155%) !important;
+        backdrop-filter: blur(18px) saturate(155%) !important;
+        border-color: rgba(255, 255, 255, 0.14) !important;
+        box-shadow: 0 12px 32px -4px rgba(0, 0, 0, 0.6) !important;
+      }
+      html[data-bipa-mode="dark"] nav.md\\:hidden.fixed.bottom-0 button:not(.text-\\[\\#3b82f6\\]) {
+        color: rgba(226, 232, 240, 0.82) !important;
+      }
+
+      /* Harmonious Sapphire Frosted Glass Cards across all Dark Mode pages */
+      html[data-bipa-mode="dark"] main .dark\\:bg-\\[\\#161f33\\]:not(button):not(a),
+      html[data-bipa-mode="dark"] main .dark\\:bg-\\[\\#162033\\]:not(button):not(a),
+      html[data-bipa-mode="dark"] main .dark\\:bg-\\[\\#162033\\]\\/90:not(button):not(a),
+      html[data-bipa-mode="dark"] main .dark\\:bg-\\[\\#162033\\]\\/70:not(button):not(a),
+      html[data-bipa-mode="dark"] main .bg-card:not(button):not(a),
+      html[data-bipa-mode="dark"] .bipa-single-overlay-box .bg-\\[\\#091e42\\]\\/55,
+      html[data-bipa-mode="dark"] .bipa-single-overlay-box .bg-\\[\\#091e42\\]\\/60,
+      html[data-bipa-mode="dark"] .bipa-single-overlay-box .bg-\\[\\#091e42\\]\\/70 {
+        background-color: ${darkCardBg} !important;
+        -webkit-backdrop-filter: ${darkBlur} !important;
+        backdrop-filter: ${darkBlur} !important;
+        border-color: ${darkCardBorder} !important;
+        box-shadow: 0 10px 30px -8px rgba(2, 6, 23, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+      }
+
+      /* Keep Dark Mode popup modals sharp & readable */
+      html[data-bipa-mode="dark"] main div.fixed.inset-0 > div,
+      html[data-bipa-mode="dark"] .bipa-single-overlay-box div.fixed.inset-0 > div {
+        background-color: #131c31 !important;
+      }
+
+      /* Brighten section headings over wallpapers */
+      html[data-bipa-mode="dark"] main h2,
+      html[data-bipa-mode="dark"] main h1 {
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+      }
+      html[data-bipa-mode="dark"] main .text-blue-400,
+      html[data-bipa-mode="dark"] main .dark\\:text-blue-400 {
+        color: #7dd3fc !important;
+      }
+      html[data-bipa-mode="dark"] footer {
+        background-color: rgba(7, 15, 34, 0.72) !important;
+        -webkit-backdrop-filter: blur(16px) !important;
+        backdrop-filter: blur(16px) !important;
+        border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
+      }
+    `;
+  }, [effectiveMode, isPureWhite, pref.cardStyle, pref.fontSize]);
 
   return (
     <>
-      {/* Master Dynamic Background Layer */}
-      <div
-        id="bipa-master-bg"
-        style={{
-          position: 'fixed',
-          inset: 0,
-          zIndex: 0,
-          pointerEvents: 'none',
-          backgroundColor:
-            effectiveMode === 'light'
-              ? selectedTheme.bgColor || '#f8fafc'
-              : selectedTheme.bgColor || '#091224'
-        }}
-        className="select-none overflow-hidden transition-colors duration-300"
-      >
-        {selectedTheme.imageUrl ? (
-          <img
-            src={selectedTheme.imageUrl}
-            alt=""
-            className="w-full h-full object-cover object-center transition-opacity duration-300"
-          />
-        ) : bgIsPureWhite ? (
-          <div className="w-full h-full bg-gradient-to-b from-white via-[#f8fafc] to-[#eef2f7]" />
-        ) : null}
+      <style id="bipa-personalization-style">{dynamicThemeCss}</style>
 
-        <div
-          className="absolute inset-0 transition-colors duration-300"
-          style={{
-            backgroundColor:
-              effectiveMode === 'light'
-                ? `rgba(255, 255, 255, ${
-                    selectedTheme.imageUrl ? Math.min(0.75, selectedTheme.overlayOpacity) : 0
-                  })`
-                : `rgba(4, 12, 29, ${selectedTheme.overlayOpacity ?? 0.45})`
-          }}
-        />
-      </div>
+      <BipaPersonalBackgroundLayer
+        backgroundUrl={activePreset.backgroundUrl}
+        effectiveMode={effectiveMode}
+        isPureWhite={isPureWhite}
+      />
 
-      {/* Global CSS for Fullscreen Splash Lock & Light Mode Compatibility */}
-      <style id="bipa-dynamic-theme-css">{`
-        html[data-bipa-splash-open="true"] header,
-        html[data-bipa-splash-open="true"] nav,
-        html[data-bipa-splash-open="true"] footer {
-          display: none !important;
-          visibility: hidden !important;
-          opacity: 0 !important;
-        }
+      {splashPhase === 'checking' && <BipaBootLaunchCurtain logoUrl={cms.festival.logoUrl} />}
 
-        /* Crisp Light Mode adaptation for Dashboard & Glass Cards */
-        html:not(.dark) #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/55 {
-          background-color: ${
-            effectiveCardStyle === 'solid' ? 'rgba(255,255,255,0.98)' : 'rgba(255,255,255,0.82)'
-          } !important;
-          border-color: rgba(148,163,184,0.35) !important;
-          box-shadow: 0 8px 28px rgba(15,23,42,0.08) !important;
-        }
-        html:not(.dark) #bipa-dashboard-scroll-container .text-white {
-          color: #0f172a !important;
-        }
-        html:not(.dark) #bipa-dashboard-scroll-container .text-sky-100,
-        html:not(.dark) #bipa-dashboard-scroll-container .text-sky-100\\/95,
-        html:not(.dark) #bipa-dashboard-scroll-container .text-sky-200 {
-          color: #334155 !important;
-        }
-        html:not(.dark) #bipa-dashboard-scroll-container .divide-white\\/15 > :not([hidden]) ~ :not([hidden]) {
-          border-color: rgba(148,163,184,0.28) !important;
-        }
-        html:not(.dark) #bipa-dashboard-scroll-container .bg-blue-600 .text-white,
-        html:not(.dark) #bipa-dashboard-scroll-container .bg-amber-500.text-white,
-        html:not(.dark) #bipa-dashboard-scroll-container .bg-blue-500.text-white,
-        html:not(.dark) #bipa-dashboard-scroll-container .bg-gradient-to-br.text-white {
-          color: #ffffff !important;
-        }
-      `}</style>
-
-      {showSplash && (
+      {(splashPhase === 'showing' || splashPhase === 'exiting') && (
         <BipaFestivalSplashModal
-          config={cms.festival}
-          onClose={() => setShowSplash(false)}
+          festival={cms.festival}
+          resetKey={`boot-${cms.festival.versionStamp}`}
+          onStartExit={handleBootStartExit}
+          onComplete={handleBootComplete}
+        />
+      )}
+
+      {manualPreviewKey !== null && (
+        <BipaFestivalSplashModal
+          festival={cms.festival}
+          resetKey={`preview-${manualPreviewKey}`}
+          onStartExit={() => {}}
+          onComplete={() => setManualPreviewKey(null)}
         />
       )}
 
       <BipaThemePickerSheet
-        isOpen={pickerOpen}
+        open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         cms={cms}
-        userPref={userPref}
-        onSavePref={handleSaveUserPref}
+        pref={pref}
+        onUpdatePref={handleUpdatePref}
+        onTriggerFestivalPreview={() => setManualPreviewKey(Date.now())}
       />
     </>
   );
 }
 
-/* ============================================================================
- * 4. ADMIN CMS PANEL: BACKGROUND THEMES + FESTIVAL SPLASH CONTROLLER
- * ============================================================================ */
+// ---------------------------------------------------------------------------
+// 6. ADMIN CMS PANEL (/admin?page=themes)
+// ---------------------------------------------------------------------------
 export function ThemeAndFestivalAdminPanel() {
   const { lang } = useI18n();
-  const isKm = lang === 'km';
+  const isKh = lang === 'km';
 
-  const [cms, setCms] = useState<BipaThemeAndFestivalCmsPayload>(() => loadCachedCmsPayload());
+  const [adminTab, setAdminTab] = useState<'themes' | 'festival'>('themes');
+  const [cms, setCms] = useState<BipaThemeCmsPayload>(() => loadCmsFromCacheOrDefault());
   const [saving, setSaving] = useState(false);
-  const [toastMsg, setToastMsg] = useState('');
+  const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Custom Theme Form State
-  const [editingThemeId, setEditingThemeId] = useState<string | null>(null);
-  const [themeNameKm, setThemeNameKm] = useState('');
-  const [themeNameEn, setThemeNameEn] = useState('');
-  const [themeImageUrl, setThemeImageUrl] = useState('');
-  const [themeMode, setThemeMode] = useState<'light' | 'dark'>('light');
-  const [themeCardStyle, setThemeCardStyle] = useState<'glass' | 'solid'>('glass');
-  const [themeOverlayOpacity, setThemeOverlayOpacity] = useState(0.22);
-  const [themeAccent, setThemeAccent] = useState('#2563eb');
+  const [editingPresetId, setEditingPresetId] = useState<string | null>(null);
+  const [newNameKm, setNewNameKm] = useState('');
+  const [newNameEn, setNewNameEn] = useState('');
+  const [newBgUrl, setNewBgUrl] = useState('');
+  const [newMode, setNewMode] = useState<ThemeBaseMode>('light');
 
   useEffect(() => {
-    fetchThemeCmsFromDb().then(setCms);
+    fetchThemeCmsFromDb().then((fresh) => {
+      if (fresh) setCms(fresh);
+    });
   }, []);
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    window.setTimeout(() => setToastMsg(''), 3000);
-  };
-
-  const persistCms = async (next: BipaThemeAndFestivalCmsPayload, msg?: string) => {
+  const persistCms = async (nextCms: BipaThemeCmsPayload, successText: string) => {
     setSaving(true);
-    setCms(next);
-    await saveThemeCmsToDb(next);
+    setStatusMsg(null);
+    hasCompletedBootSplashThisLoad = true;
+    const res = await saveThemeCmsToDb(nextCms);
     setSaving(false);
-    if (msg) showToast(msg);
-  };
-
-  const customThemes = cms.themes.filter((t) => !t.isBuiltIn);
-
-  const resetThemeForm = () => {
-    setEditingThemeId(null);
-    setThemeNameKm('');
-    setThemeNameEn('');
-    setThemeImageUrl('');
-    setThemeMode('light');
-    setThemeCardStyle('glass');
-    setThemeOverlayOpacity(0.22);
-    setThemeAccent('#2563eb');
-  };
-
-  const handleEditTheme = (item: BipaThemePreset) => {
-    setEditingThemeId(item.id);
-    setThemeNameKm(item.nameKm);
-    setThemeNameEn(item.nameEn);
-    setThemeImageUrl(item.imageUrl);
-    setThemeMode(item.mode);
-    setThemeCardStyle(item.cardStyle);
-    setThemeOverlayOpacity(item.overlayOpacity);
-    setThemeAccent(item.accentColor);
-  };
-
-  const handleSaveTheme = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!themeNameKm.trim()) return;
-
-    const newItem: BipaThemePreset = {
-      id: editingThemeId || `theme-${Date.now()}`,
-      nameKm: themeNameKm.trim(),
-      nameEn: themeNameEn.trim() || themeNameKm.trim(),
-      imageUrl: themeImageUrl.trim(),
-      bgColor: themeMode === 'light' ? '#f8fafc' : '#091224',
-      mode: themeMode,
-      cardStyle: themeCardStyle,
-      overlayOpacity: themeOverlayOpacity,
-      accentColor: themeAccent,
-      isBuiltIn: false,
-      isActive: true
-    };
-
-    const nextCustoms = editingThemeId
-      ? customThemes.map((t) => (t.id === editingThemeId ? newItem : t))
-      : [...customThemes, newItem];
-
-    resetThemeForm();
-    await persistCms(
-      {
-        ...cms,
-        themes: [...BUILT_IN_FALLBACK_THEMES, ...nextCustoms]
-      },
-      editingThemeId
-        ? 'បានកែប្រែរូបរាង Background ដោយជោគជ័យ!'
-        : 'បានបន្ថែមរូបរាង Background ថ្មីជូន User ដោយជោគជ័យ!'
-    );
-  };
-
-  const handleDeleteTheme = async (id: string) => {
-    if (!window.confirm('តើអ្នកពិតជាចង់លុបរូបរាង Background នេះមែនទេ?')) return;
-    const nextCustoms = customThemes.filter((t) => t.id !== id);
-    await persistCms(
-      { ...cms, themes: [...BUILT_IN_FALLBACK_THEMES, ...nextCustoms] },
-      'បានលុបរូបរាងរួចរាល់!'
-    );
-  };
-
-  const handleMoveTheme = async (idx: number, dir: -1 | 1) => {
-    const target = idx + dir;
-    if (target < 0 || target >= customThemes.length) return;
-    const copy = [...customThemes];
-    const tmp = copy[idx];
-    copy[idx] = copy[target];
-    copy[target] = tmp;
-    await persistCms({ ...cms, themes: [...BUILT_IN_FALLBACK_THEMES, ...copy] });
-  };
-
-  const handleFestivalChange = (patch: Partial<BipaFestivalSplashConfig>) => {
-    setCms((prev) => ({
-      ...prev,
-      festival: {
-        ...prev.festival,
-        ...patch
-      }
-    }));
-  };
-
-  const handleSaveFestival = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const updated: BipaThemeAndFestivalCmsPayload = {
-      ...cms,
-      festival: {
-        ...cms.festival,
-        versionStamp: String(Date.now())
-      }
-    };
-    await persistCms(updated, 'បានរក្សាទុកការកំណត់ផ្ទាំងបុណ្យទានដោយជោគជ័យ!');
+    setCms(nextCms);
+    if (res.ok) {
+      setStatusMsg({ type: 'ok', text: successText });
+    } else {
+      setStatusMsg({
+        type: 'err',
+        text: isKh
+          ? `រក្សាទុកក្នុងឧបករណ៍បាន តែ Supabase មានបញ្ហា៖ ${res.error || 'Unknown'}`
+          : `Saved locally; Supabase sync failed: ${res.error}`
+      });
+    }
   };
 
   const handleToggleFestivalEnabled = async () => {
     const nextEnabled = !cms.festival.enabled;
-    const updated: BipaThemeAndFestivalCmsPayload = {
+    const nextCms: BipaThemeCmsPayload = {
       ...cms,
       festival: {
         ...cms.festival,
@@ -1303,512 +1828,714 @@ export function ThemeAndFestivalAdminPanel() {
       }
     };
     await persistCms(
-      updated,
+      nextCms,
       nextEnabled
-        ? 'បានបើកផ្ទាំងបុណ្យទាន (បើក App ដំបូងនឹងលោតបង្ហាញហើយចូល App ស្វ័យប្រវត្តិ)!'
-        : 'បានបិទផ្ទាំងបុណ្យទាន (បើក App ចូលទម្រង់ធម្មតា)!'
+        ? isKh
+          ? 'បានបើក (ON) ផ្ទាំងបុណ្យទានពេលបើក App ហើយ!'
+          : 'Festival splash enabled!'
+        : isKh
+        ? 'បានបិទ (OFF) ផ្ទាំងបុណ្យទានហើយ — បើក App ចេញទម្រង់ធម្មតា!'
+        : 'Festival splash disabled!'
     );
   };
 
+  const handleSaveFestivalSettings = async () => {
+    const nextCms: BipaThemeCmsPayload = {
+      ...cms,
+      festival: {
+        ...cms.festival,
+        imageUrl: normalizeImageUrl(cms.festival.imageUrl),
+        logoUrl: normalizeImageUrl(cms.festival.logoUrl || SYSTEM_LOGO_FALLBACK),
+        versionStamp: String(Date.now())
+      }
+    };
+    await persistCms(
+      nextCms,
+      isKh ? 'បានរក្សាទុកផ្ទាំងបុណ្យទានដោយជោគជ័យ!' : 'Festival splash saved!'
+    );
+  };
+
+  const resetPresetForm = () => {
+    setEditingPresetId(null);
+    setNewNameKm('');
+    setNewNameEn('');
+    setNewBgUrl('');
+    setNewMode('light');
+  };
+
+  const handleStartEditPreset = (preset: BipaThemePreset) => {
+    setEditingPresetId(preset.id);
+    setNewNameKm(preset.nameKm);
+    setNewNameEn(preset.nameEn);
+    setNewBgUrl(preset.backgroundUrl);
+    setNewMode(preset.mode);
+    setAdminTab('themes');
+  };
+
+  const handleSavePreset = async () => {
+    const cleanUrl = normalizeImageUrl(newBgUrl);
+    if (!newNameKm.trim() || !cleanUrl) {
+      setStatusMsg({
+        type: 'err',
+        text: isKh
+          ? 'សូមបញ្ចូលឈ្មោះម៉ូត និង Link រូបភាព Background!'
+          : 'Please enter a name and image link!'
+      });
+      return;
+    }
+
+    if (editingPresetId) {
+      const nextCms: BipaThemeCmsPayload = {
+        ...cms,
+        presets: cms.presets.map((p) =>
+          p.id === editingPresetId
+            ? {
+                ...p,
+                nameKm: newNameKm.trim(),
+                nameEn: newNameEn.trim() || newNameKm.trim(),
+                backgroundUrl: cleanUrl,
+                mode: newMode,
+                accentHex: newMode === 'light' ? '#2563eb' : '#f59e0b'
+              }
+            : p
+        )
+      };
+      await persistCms(
+        nextCms,
+        isKh ? 'បានកែប្រែរូប Background ដោយជោគជ័យ!' : 'Background preset updated!'
+      );
+      resetPresetForm();
+      return;
+    }
+
+    const newPreset: BipaThemePreset = {
+      id: `custom-${Date.now()}`,
+      nameKm: newNameKm.trim(),
+      nameEn: newNameEn.trim() || newNameKm.trim(),
+      categoryKm: 'ផ្ទាល់ខ្លួន',
+      backgroundUrl: cleanUrl,
+      mode: newMode,
+      accentHex: newMode === 'light' ? '#2563eb' : '#f59e0b',
+      isSystemLocked: false,
+      enabled: true
+    };
+
+    const nextCms: BipaThemeCmsPayload = {
+      ...cms,
+      presets: [...cms.presets, newPreset]
+    };
+
+    await persistCms(
+      nextCms,
+      isKh ? 'បានបន្ថែមរូប Background ថ្មីឱ្យ User រើស!' : 'Background preset added!'
+    );
+    resetPresetForm();
+  };
+
+  const handleDeletePreset = async (presetId: string) => {
+    const nextCms: BipaThemeCmsPayload = {
+      ...cms,
+      presets: cms.presets.filter((p) => p.id !== presetId || p.isSystemLocked)
+    };
+    await persistCms(nextCms, isKh ? 'បានលុបម៉ូត Background រួចរាល់!' : 'Preset removed!');
+    if (editingPresetId === presetId) resetPresetForm();
+  };
+
+  const handleTogglePresetVisible = async (presetId: string) => {
+    const nextCms: BipaThemeCmsPayload = {
+      ...cms,
+      presets: cms.presets.map((p) =>
+        p.id === presetId && !p.isSystemLocked ? { ...p, enabled: p.enabled === false } : p
+      )
+    };
+    await persistCms(nextCms, isKh ? 'បានធ្វើបច្ចុប្បន្នភាពស្ថានភាពម៉ូត!' : 'Updated preset!');
+  };
+
+  const handleApplyPresetPreview = (presetId: string) => {
+    const curr = loadUserPreferences();
+    saveUserPreferences({ ...curr, selectedPresetId: presetId, modeOverride: 'auto' });
+    setStatusMsg({
+      type: 'ok',
+      text: isKh ? 'បានប្តូរផ្ទៃខាងក្រោយសាកល្បងភ្លាមៗ!' : 'Applied background preview!'
+    });
+  };
+
+  const previewUrl = normalizeImageUrl(newBgUrl);
+
   return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-20 font-khmer">
-      {toastMsg && (
-        <div className="fixed top-20 right-4 z-[260] px-4 py-3 rounded-2xl bg-emerald-950/95 border border-emerald-500 text-emerald-300 shadow-2xl flex items-center gap-2 text-xs font-bold animate-in slide-in-from-top-3 duration-200">
-          <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
-          <span>{toastMsg}</span>
-        </div>
-      )}
+    <div className="max-w-4xl mx-auto p-3 sm:p-5 pb-28 space-y-4 font-khmer">
+      <Card className="bg-white/90 dark:bg-[#0f172a]/90 backdrop-blur-xl border-slate-200 dark:border-white/15 rounded-3xl shadow-lg">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-fuchsia-500 to-amber-500 text-white flex items-center justify-center shadow">
+                <Palette className="h-5 w-5" />
+              </div>
+              <div>
+                <CardTitle className="text-base sm:text-lg">
+                  {isKh ? 'គ្រប់គ្រងរូបរាង App & ផ្ទាំងបុណ្យទាន' : 'Themes & Holiday Splash CMS'}
+                </CardTitle>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {isKh
+                    ? 'ដាក់ Link រូបភាព Background ឱ្យ User រើស និងបិទ/បើកផ្ទាំងសួស្តីពេលបើក App'
+                    : 'Manage background wallpapers and fullscreen holiday splash'}
+                </p>
+              </div>
+            </div>
 
-      {/* Header */}
-      <div className="bg-white/95 dark:bg-[#162033]/95 backdrop-blur-xl rounded-3xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <Badge className="bg-fuchsia-600 text-white text-[10px] font-bold">
-            THEME & FESTIVAL CMS
-          </Badge>
-          <h1 className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2">
-            <Palette className="h-6 w-6 text-fuchsia-500 shrink-0" />
-            <span>
-              {isKm
-                ? 'គ្រប់គ្រងរូបរាង App និងផ្ទាំងបុណ្យទាន (ACLEDA Style)'
-                : 'App Themes & Festival Splash Manager'}
-            </span>
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            ដាក់ Link រូបភាព Background ឱ្យ User រើសតាមចិត្ត និងបិទ/បើកផ្ទាំងបុណ្យទានពេលបើក App ដំបូង
-          </p>
-        </div>
-
-        <Button
-          type="button"
-          onClick={() => openBipaThemePicker()}
-          className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shrink-0"
-        >
-          <Eye className="h-4 w-4 mr-1.5" />
-          សាកមើលផ្ទាំងរើស Theme (User View)
-        </Button>
-      </div>
-
-      {/* SECTION 1: FESTIVAL SPLASH CONTROLLER */}
-      <Card className="bg-white/95 dark:bg-[#162033]/95 border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm overflow-hidden">
-        <CardHeader className="border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <CardTitle className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-              <Sparkles className="h-5 w-5 text-amber-500" />
-              <span>ផ្ទាំងបុណ្យទានពេលបើក App ដំបូង (Fullscreen Standard Splash)</span>
-            </CardTitle>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              ពេលបើក ON៖ បើក App ដំបូងនឹងបង្ហាញពេញអេក្រង់ (គ្មាន Header) ហើយលោតចូល App ដោយស្វ័យប្រវត្តិ
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
             <Button
               type="button"
               variant="outline"
-              onClick={() => previewBipaFestivalSplash()}
-              className="text-xs h-9 rounded-xl border-amber-500/40 text-amber-600 dark:text-amber-400"
+              onClick={openBipaThemePicker}
+              className="rounded-xl text-xs gap-1.5"
             >
-              <Eye className="h-3.5 w-3.5 mr-1.5" />
-              មើលសាកល្បង
+              <Palette className="h-3.5 w-3.5" />
+              {isKh ? 'បើកផ្ទាំងរើសម៉ូត User' : 'User Picker'}
             </Button>
-
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleToggleFestivalEnabled}
-              className={cn(
-                'px-4 h-9 rounded-xl text-xs font-black flex items-center gap-2 transition-all active:scale-95 shadow',
-                cms.festival.enabled
-                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                  : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-              )}
-            >
-              <span
-                className={cn(
-                  'w-2.5 h-2.5 rounded-full',
-                  cms.festival.enabled ? 'bg-white animate-pulse' : 'bg-slate-400'
-                )}
-              />
-              <span>{cms.festival.enabled ? 'កំពុងបើក (ON)' : 'កំពុងបិទ (OFF)'}</span>
-            </button>
           </div>
         </CardHeader>
 
-        <CardContent className="p-4 sm:p-6">
-          <form onSubmit={handleSaveFestival} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1.5">
-                  ពាក្យសួស្តីខាងលើ (ឧ. រីករាយ / សួស្តី)
-                </label>
-                <Input
-                  value={cms.festival.greetingKm}
-                  onChange={(e) => handleFestivalChange({ greetingKm: e.target.value })}
-                  className="h-10 rounded-xl text-xs"
-                />
-              </div>
+        <CardContent className="pt-0">
+          <div className="grid grid-cols-2 gap-2 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-2xl">
+            <button
+              type="button"
+              onClick={() => setAdminTab('themes')}
+              className={cn(
+                'py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all',
+                adminTab === 'themes'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400'
+              )}
+            >
+              <ImageIcon className="h-4 w-4 text-blue-500" />
+              <span>{isKh ? 'រូប Background (User រើស)' : 'Wallpapers'}</span>
+            </button>
 
-              <div>
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1.5">
-                  ចំណងជើងបុណ្យធំ (ឧ. ពិធីបុណ្យអុំទូក)
-                </label>
-                <Input
-                  value={cms.festival.titleKm}
-                  onChange={(e) => handleFestivalChange({ titleKm: e.target.value })}
-                  className="h-10 rounded-xl text-xs"
-                />
-              </div>
+            <button
+              type="button"
+              onClick={() => setAdminTab('festival')}
+              className={cn(
+                'py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all',
+                adminTab === 'festival'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400'
+              )}
+            >
+              <Sparkles className="h-4 w-4 text-amber-500" />
+              <span>{isKh ? 'ផ្ទាំងបុណ្យទាន (Splash)' : 'Festival Splash'}</span>
+              <Badge
+                className={cn(
+                  'text-[10px] px-1.5 py-0',
+                  cms.festival.enabled
+                    ? 'bg-emerald-500 text-white'
+                    : 'bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                )}
+              >
+                {cms.festival.enabled ? 'ON' : 'OFF'}
+              </Badge>
+            </button>
+          </div>
 
-              <div>
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1.5">
-                  អក្សរតូចខាងក្រោម (Subtitle)
-                </label>
-                <Input
-                  value={cms.festival.subtitleKm}
-                  onChange={(e) => handleFestivalChange({ subtitleKm: e.target.value })}
-                  className="h-10 rounded-xl text-xs"
-                />
-              </div>
+          {statusMsg && (
+            <div
+              className={cn(
+                'mt-3 p-3 rounded-2xl text-xs flex items-center gap-2 border',
+                statusMsg.type === 'ok'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+              )}
+            >
+              {statusMsg.type === 'ok' ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+              ) : (
+                <AlertCircle className="h-4 w-4 shrink-0" />
+              )}
+              <span>{statusMsg.text}</span>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1.5">
-                  Link រូបភាពបុណ្យទានខាងលើ (Hero Image URL)
-                </label>
-                <Input
-                  value={cms.festival.heroImageUrl}
-                  onChange={(e) => handleFestivalChange({ heroImageUrl: e.target.value })}
-                  placeholder="https://..."
-                  className="h-10 rounded-xl text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1.5">
-                  Link រូបតំណាងកណ្តាលរង្វង់ (Emblem URL)
-                </label>
-                <Input
-                  value={cms.festival.emblemUrl}
-                  onChange={(e) => handleFestivalChange({ emblemUrl: e.target.value })}
-                  placeholder="https://..."
-                  className="h-10 rounded-xl text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-              <div>
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1.5">
-                  ពណ៌ផ្ទៃខាងក្រោម
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleFestivalChange({ mode: 'light' })}
-                    className={cn(
-                      'h-10 rounded-xl text-xs font-bold border',
-                      cms.festival.mode === 'light'
-                        ? 'bg-blue-600 text-white border-blue-500'
-                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                    )}
-                  >
-                    ផ្ទៃស (Light)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleFestivalChange({ mode: 'dark' })}
-                    className={cn(
-                      'h-10 rounded-xl text-xs font-bold border',
-                      cms.festival.mode === 'dark'
-                        ? 'bg-blue-600 text-white border-blue-500'
-                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                    )}
-                  >
-                    ផ្ទៃងងឹត (Dark)
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5 mb-1.5">
-                  <Clock className="h-3.5 w-3.5 text-blue-500" />
-                  <span>រយៈពេលលោតចូល App អូតូ (វិនាទី)</span>
-                </label>
-                <Input
-                  type="number"
-                  step="0.5"
-                  min="1.5"
-                  max="8"
-                  value={cms.festival.durationSeconds}
-                  onChange={(e) =>
-                    handleFestivalChange({ durationSeconds: parseFloat(e.target.value) || 2.5 })
-                  }
-                  className="h-10 rounded-xl text-xs"
-                />
-              </div>
-
-              <div>
-                <Button
-                  type="submit"
-                  disabled={saving}
-                  className="w-full h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl"
-                >
-                  <Save className="h-4 w-4 mr-1.5" />
-                  រក្សាទុកផ្ទាំងបុណ្យទាន
-                </Button>
-              </div>
-            </div>
-          </form>
+          )}
         </CardContent>
       </Card>
 
-      {/* SECTION 2: BACKGROUND THEMES FOR USERS */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <Card className="lg:col-span-5 bg-white/95 dark:bg-[#162033]/95 border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm h-fit">
-          <CardHeader className="border-b border-slate-100 dark:border-slate-800">
-            <CardTitle className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-              <ImageIcon className="h-5 w-5 text-blue-500" />
-              <span>
-                {editingThemeId
-                  ? 'កែប្រែគម្រូ Background'
-                  : 'បន្ថែមគម្រូ Background ថ្មី (User រើស)'}
-              </span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 sm:p-5">
-            <form onSubmit={handleSaveTheme} className="space-y-3.5">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    ឈ្មោះ (ខ្មែរ) *
-                  </label>
-                  <Input
-                    value={themeNameKm}
-                    onChange={(e) => setThemeNameKm(e.target.value)}
-                    placeholder="ឧ. ចូលឆ្នាំខ្មែរ / ផ្ទៃមេឃ"
-                    className="h-10 rounded-xl text-xs"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    ឈ្មោះ (English)
-                  </label>
-                  <Input
-                    value={themeNameEn}
-                    onChange={(e) => setThemeNameEn(e.target.value)}
-                    placeholder="e.g. Khmer New Year"
-                    className="h-10 rounded-xl text-xs"
-                  />
-                </div>
+      {adminTab === 'festival' ? (
+        <Card className="bg-white/90 dark:bg-[#0f172a]/90 backdrop-blur-xl border-slate-200 dark:border-white/15 rounded-3xl shadow-lg">
+          <CardContent className="p-4 sm:p-6 space-y-5">
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 flex items-center justify-between gap-4">
+              <div>
+                <h3 className="text-sm font-bold flex items-center gap-2">
+                  <span>
+                    {isKh
+                      ? 'បើក / បិទ ផ្ទាំងបុណ្យទានពេលបើក App'
+                      : 'Enable Holiday Splash on Launch'}
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  {cms.festival.enabled
+                    ? isKh
+                      ? 'កំពុងបើក (ON)៖ ពេលបើក App ភ្លាម នឹងលោតផ្ទាំងបុណ្យពេញអេក្រង់មុនគេ រួចចូល App ស្វ័យប្រវត្តិ។'
+                      : 'ON: Shows fullscreen greeting first, then auto-enters the app.'
+                    : isKh
+                    ? 'កំពុងបិទ (OFF)៖ ពេលបើក App នឹងចូលទម្រង់ធម្មតាភ្លាមៗ។'
+                    : 'OFF: Launches directly into the normal app.'}
+                </p>
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                  Link រូបភាព Background (URL)
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleToggleFestivalEnabled}
+                className={cn(
+                  'w-16 h-8 rounded-full p-1 transition-all flex items-center shrink-0 shadow-inner',
+                  cms.festival.enabled
+                    ? 'bg-emerald-500 justify-end'
+                    : 'bg-slate-300 dark:bg-slate-700 justify-start'
+                )}
+              >
+                <span className="w-6 h-6 rounded-full bg-white shadow flex items-center justify-center text-[10px] font-bold text-slate-800">
+                  {cms.festival.enabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold flex items-center gap-1.5">
+                  <Link2 className="h-3.5 w-3.5 text-amber-500" />
+                  {isKh ? 'Link រូបភាពបុណ្យទាន' : 'Holiday Image URL'}
                 </label>
                 <Input
-                  value={themeImageUrl}
-                  onChange={(e) => setThemeImageUrl(e.target.value)}
-                  placeholder="https://i.ibb.co/..."
-                  className="h-10 rounded-xl text-xs"
+                  value={cms.festival.imageUrl}
+                  onChange={(e) =>
+                    setCms({
+                      ...cms,
+                      festival: { ...cms.festival, imageUrl: e.target.value }
+                    })
+                  }
+                  placeholder="https://..."
+                  className="rounded-xl text-xs"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    ម៉ូតពណ៌ (Light / Dark)
-                  </label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setThemeMode('light')}
-                      className={cn(
-                        'h-9 rounded-xl text-xs font-bold border',
-                        themeMode === 'light'
-                          ? 'bg-blue-600 text-white border-blue-500'
-                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                      )}
-                    >
-                      Light
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setThemeMode('dark')}
-                      className={cn(
-                        'h-9 rounded-xl text-xs font-bold border',
-                        themeMode === 'dark'
-                          ? 'bg-blue-600 text-white border-blue-500'
-                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                      )}
-                    >
-                      Dark
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    ស្ទីលកាត
-                  </label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setThemeCardStyle('glass')}
-                      className={cn(
-                        'h-9 rounded-xl text-xs font-bold border',
-                        themeCardStyle === 'glass'
-                          ? 'bg-blue-600 text-white border-blue-500'
-                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                      )}
-                    >
-                      កញ្ចក់
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setThemeCardStyle('solid')}
-                      className={cn(
-                        'h-9 rounded-xl text-xs font-bold border',
-                        themeCardStyle === 'solid'
-                          ? 'bg-blue-600 text-white border-blue-500'
-                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                      )}
-                    >
-                      រឹងច្បាស់
-                    </button>
-                  </div>
-                </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold flex items-center gap-1.5">
+                  <ImageIcon className="h-3.5 w-3.5 text-blue-500" />
+                  {isKh ? 'Link រូប Logo កណ្តាល' : 'Center Emblem URL'}
+                </label>
+                <Input
+                  value={cms.festival.logoUrl}
+                  onChange={(e) =>
+                    setCms({
+                      ...cms,
+                      festival: { ...cms.festival, logoUrl: e.target.value }
+                    })
+                  }
+                  placeholder="https://..."
+                  className="rounded-xl text-xs"
+                />
               </div>
 
-              <div className="grid grid-cols-2 gap-3 items-center">
-                <div>
-                  <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    កម្រិតស្រអាប់ ({Math.round(themeOverlayOpacity * 100)}%)
-                  </label>
-                  <input
-                    type="range"
-                    min="0"
-                    max="0.75"
-                    step="0.05"
-                    value={themeOverlayOpacity}
-                    onChange={(e) => setThemeOverlayOpacity(parseFloat(e.target.value))}
-                    className="w-full accent-blue-600"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    ពណ៌រំលេច (Accent)
-                  </label>
-                  <input
-                    type="color"
-                    value={themeAccent}
-                    onChange={(e) => setThemeAccent(e.target.value)}
-                    className="w-full h-9 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer bg-transparent"
-                  />
-                </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold">
+                  {isKh ? 'ពាក្យលើ (ឧ. រីករាយ)' : 'Eyebrow Text'}
+                </label>
+                <Input
+                  value={cms.festival.eyebrowKm}
+                  onChange={(e) =>
+                    setCms({
+                      ...cms,
+                      festival: { ...cms.festival, eyebrowKm: e.target.value }
+                    })
+                  }
+                  placeholder="រីករាយ"
+                  className="rounded-xl text-xs"
+                />
               </div>
 
-              <div className="flex gap-2 pt-1">
-                {editingThemeId && (
-                  <Button
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold flex items-center gap-1.5">
+                  <Type className="h-3.5 w-3.5 text-amber-500" />
+                  {isKh ? 'ចំណងជើងបុណ្យធំ (ខ្មែរ)' : 'Main Holiday Title'}
+                </label>
+                <Input
+                  value={cms.festival.titleKm}
+                  onChange={(e) =>
+                    setCms({
+                      ...cms,
+                      festival: { ...cms.festival, titleKm: e.target.value }
+                    })
+                  }
+                  placeholder="ពិធីបុណ្យអុំទូក"
+                  className="rounded-xl text-xs"
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className="text-xs font-semibold">
+                  {isKh ? 'ពាក្យសារទរ / ពាក្យស្លោកខាងក្រោម' : 'Subtitle / Tagline'}
+                </label>
+                <Input
+                  value={cms.festival.subtitleKm}
+                  onChange={(e) =>
+                    setCms({
+                      ...cms,
+                      festival: { ...cms.festival, subtitleKm: e.target.value }
+                    })
+                  }
+                  placeholder="មណ្ឌលនិស្សិត BIPA សូមជូនពរ..."
+                  className="rounded-xl text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold">
+                  {isKh ? 'ទម្រង់បង្ហាញ' : 'Layout Style'}
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
                     type="button"
-                    variant="outline"
-                    onClick={resetThemeForm}
-                    className="rounded-xl text-xs h-10"
+                    onClick={() =>
+                      setCms({
+                        ...cms,
+                        festival: { ...cms.festival, layoutStyle: 'card' }
+                      })
+                    }
+                    className={cn(
+                      'py-2 px-2 rounded-xl text-[11px] font-semibold border',
+                      cms.festival.layoutStyle === 'card'
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-slate-100 dark:bg-slate-800 border-transparent'
+                    )}
                   >
-                    បោះបង់
-                  </Button>
+                    {isKh ? 'ដូចគំរូបុណ្យ' : 'Holiday Card'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCms({
+                        ...cms,
+                        festival: { ...cms.festival, layoutStyle: 'fullbleed' }
+                      })
+                    }
+                    className={cn(
+                      'py-2 px-2 rounded-xl text-[11px] font-semibold border',
+                      cms.festival.layoutStyle === 'fullbleed'
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-slate-100 dark:bg-slate-800 border-transparent'
+                    )}
+                  >
+                    {isKh ? 'រូបពេញអេក្រង់' : 'Full Poster'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold">
+                  {isKh ? 'ផ្ទៃខាងក្រោយផ្ទាំងបុណ្យ' : 'Splash Tone'}
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCms({
+                        ...cms,
+                        festival: { ...cms.festival, bgTone: 'light' }
+                      })
+                    }
+                    className={cn(
+                      'py-2 px-2 rounded-xl text-[11px] font-semibold border',
+                      cms.festival.bgTone === 'light'
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-slate-100 dark:bg-slate-800 border-transparent'
+                    )}
+                  >
+                    {isKh ? 'ពណ៌សភ្លឺ' : 'White'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCms({
+                        ...cms,
+                        festival: { ...cms.festival, bgTone: 'dark' }
+                      })
+                    }
+                    className={cn(
+                      'py-2 px-2 rounded-xl text-[11px] font-semibold border',
+                      cms.festival.bgTone === 'dark'
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-slate-100 dark:bg-slate-800 border-transparent'
+                    )}
+                  >
+                    {isKh ? 'ពណ៌ងងឹត' : 'Dark'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold">
+                  {isKh ? 'រយៈពេលលោតមុនចូល App' : 'Auto-Enter Delay'}
+                </label>
+                <div className="grid grid-cols-4 gap-1">
+                  {[1.5, 2.5, 3.5, 5].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() =>
+                        setCms({
+                          ...cms,
+                          festival: { ...cms.festival, durationSeconds: sec }
+                        })
+                      }
+                      className={cn(
+                        'py-2 rounded-xl text-[11px] font-semibold border',
+                        Number(cms.festival.durationSeconds) === sec
+                          ? 'bg-amber-500 text-slate-950 border-amber-500'
+                          : 'bg-slate-100 dark:bg-slate-800 border-transparent'
+                      )}
+                    >
+                      {sec}s
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <Button
+                type="button"
+                disabled={saving}
+                onClick={handleSaveFestivalSettings}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs gap-2"
+              >
+                {saving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
                 )}
-                <Button
-                  type="submit"
-                  disabled={saving}
-                  className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white text-xs font-black rounded-xl"
-                >
-                  {editingThemeId ? (
-                    <>
-                      <Save className="h-4 w-4 mr-1.5" /> រក្សាទុកការកែប្រែ
-                    </>
+                {isKh ? 'រក្សាទុកការកំណត់បុណ្យទាន' : 'Save Festival Splash'}
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={openBipaFestivalPreview}
+                className="rounded-xl text-xs gap-2 border-amber-400/60 text-amber-600 dark:text-amber-400"
+              >
+                <Eye className="h-4 w-4" />
+                {isKh ? 'បង្ហាញសាកល្បងពេញអេក្រង់' : 'Preview Fullscreen'}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          <Card className="bg-white/90 dark:bg-[#0f172a]/90 backdrop-blur-xl border-slate-200 dark:border-white/15 rounded-3xl shadow-lg">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  {editingPresetId ? (
+                    <Edit2 className="h-4 w-4 text-amber-500" />
                   ) : (
-                    <>
-                      <Plus className="h-4 w-4 mr-1.5" /> បន្ថែម Background ជូន User
-                    </>
+                    <Plus className="h-4 w-4 text-emerald-500" />
                   )}
+                  {editingPresetId
+                    ? isKh
+                      ? 'កែប្រែរូប Background'
+                      : 'Edit Background Link'
+                    : isKh
+                    ? 'បន្ថែមរូប Background ថ្មី (Link)'
+                    : 'Add Background Image Link'}
+                </span>
+                {editingPresetId && (
+                  <button
+                    type="button"
+                    onClick={resetPresetForm}
+                    className="text-xs text-slate-400 hover:text-slate-600"
+                  >
+                    {isKh ? 'បោះបង់' : 'Cancel'}
+                  </button>
+                )}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Input
+                  value={newNameKm}
+                  onChange={(e) => setNewNameKm(e.target.value)}
+                  placeholder={isKh ? 'ឈ្មោះម៉ូត (ឧ. កំពត)' : 'Name (Khmer)'}
+                  className="rounded-xl text-xs"
+                />
+                <Input
+                  value={newNameEn}
+                  onChange={(e) => setNewNameEn(e.target.value)}
+                  placeholder={isKh ? 'ឈ្មោះអង់គ្លេស (ស្រេចចិត្ត)' : 'Name (English)'}
+                  className="rounded-xl text-xs"
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setNewMode('light')}
+                    className={cn(
+                      'py-2 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1',
+                      newMode === 'light'
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-slate-100 dark:bg-slate-800 border-transparent'
+                    )}
+                  >
+                    <Sun className="h-3.5 w-3.5" />
+                    Light
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewMode('dark')}
+                    className={cn(
+                      'py-2 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1',
+                      newMode === 'dark'
+                        ? 'bg-slate-900 text-amber-400 border-amber-400/50'
+                        : 'bg-slate-100 dark:bg-slate-800 border-transparent'
+                    )}
+                  >
+                    <Moon className="h-3.5 w-3.5" />
+                    Dark
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                {previewUrl && (
+                  <img
+                    src={previewUrl}
+                    alt="Preview"
+                    className="w-12 h-12 rounded-xl object-cover border border-slate-300 dark:border-white/15 shrink-0"
+                  />
+                )}
+                <Input
+                  value={newBgUrl}
+                  onChange={(e) => setNewBgUrl(e.target.value)}
+                  placeholder="https://... (Paste image URL or Google Drive Link)"
+                  className="rounded-xl text-xs flex-1"
+                />
+                <Button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleSavePreset}
+                  className="bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs gap-1.5 shrink-0"
+                >
+                  {saving ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : editingPresetId ? (
+                    <Save className="h-4 w-4" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
+                  {editingPresetId
+                    ? isKh
+                      ? 'រក្សាទុកការកែ'
+                      : 'Update'
+                    : isKh
+                    ? 'បន្ថែមឱ្យ User រើស'
+                    : 'Add Wallpaper'}
                 </Button>
               </div>
-            </form>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
 
-        <Card className="lg:col-span-7 bg-white/95 dark:bg-[#162033]/95 border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm">
-          <CardHeader className="border-b border-slate-100 dark:border-slate-800">
-            <CardTitle className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-emerald-500" />
-              <span>បញ្ជីគម្រូរូបរាងទាំងអស់ ({cms.themes.length})</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 sm:p-5 space-y-3 max-h-[540px] overflow-y-auto scrollbar-thin">
-            {/* Built-in Immutable Fallbacks */}
-            {BUILT_IN_FALLBACK_THEMES.map((b) => (
-              <div
-                key={b.id}
-                className="p-3 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-[#0f172a] flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className="w-12 h-12 rounded-xl border border-slate-300 dark:border-slate-700 overflow-hidden shrink-0"
-                    style={{ backgroundColor: b.bgColor }}
-                  >
-                    {b.imageUrl && (
-                      <img src={b.imageUrl} alt="" className="w-full h-full object-cover" />
+          <Card className="bg-white/90 dark:bg-[#0f172a]/90 backdrop-blur-xl border-slate-200 dark:border-white/15 rounded-3xl shadow-lg">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">
+                {isKh
+                  ? 'បញ្ជីរូប Background សម្រាប់ User រើស'
+                  : 'Available Background Themes'}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {cms.presets.map((preset) => (
+                <div
+                  key={preset.id}
+                  className="p-3 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/80 dark:bg-slate-900/60 flex items-center gap-3"
+                >
+                  <div className="w-14 h-20 rounded-xl overflow-hidden border border-slate-300 dark:border-white/15 shrink-0 bg-white dark:bg-[#091224] flex items-center justify-center">
+                    {preset.backgroundUrl ? (
+                      <img
+                        src={preset.backgroundUrl}
+                        alt={preset.nameKm}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Sun className="h-5 w-5 text-slate-400" />
                     )}
                   </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-black text-slate-900 dark:text-white truncate">
-                        {b.nameKm}
-                      </span>
-                      <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[9px]">
-                        ពណ៌ដើមសុវត្ថិភាព
-                      </Badge>
+
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <h4 className="text-xs font-bold truncate">{preset.nameKm}</h4>
+                      {preset.isSystemLocked && (
+                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                          {isKh ? 'ពណ៌ដើម' : 'Built-in'}
+                        </Badge>
+                      )}
                     </div>
-                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                      {b.mode.toUpperCase()} • {b.cardStyle} • មិនអាចលុបបាន
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Mode: {preset.mode === 'light' ? 'Light Mode (ភ្លឺ)' : 'Dark Mode (ងងឹត)'}
                     </p>
+
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                      <button
+                        type="button"
+                        onClick={() => handleApplyPresetPreview(preset.id)}
+                        className="px-2.5 py-1 rounded-lg text-[10.5px] font-semibold border bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-sky-300"
+                      >
+                        {isKh ? 'ប្រើម៉ូតនេះ' : 'Apply'}
+                      </button>
+
+                      {!preset.isSystemLocked && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePresetVisible(preset.id)}
+                            className={cn(
+                              'px-2.5 py-1 rounded-lg text-[10.5px] font-semibold border',
+                              preset.enabled !== false
+                                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-300'
+                                : 'bg-slate-200 dark:bg-slate-800 border-transparent text-slate-500'
+                            )}
+                          >
+                            {preset.enabled !== false
+                              ? isKh
+                                ? 'កំពុងបង្ហាញ'
+                                : 'Visible'
+                              : isKh
+                              ? 'បានលាក់'
+                              : 'Hidden'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditPreset(preset)}
+                            className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 transition-colors"
+                            aria-label="Edit"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePreset(preset.id)}
+                            className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 transition-colors"
+                            aria-label="Delete"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
-
-            {/* Admin-Managed Custom Background Themes */}
-            {customThemes.map((item, idx) => (
-              <div
-                key={item.id}
-                className="p-3 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-[#0f172a] flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className="w-12 h-12 rounded-xl border border-slate-300 dark:border-slate-700 overflow-hidden shrink-0"
-                    style={{ backgroundColor: item.bgColor }}
-                  >
-                    {item.imageUrl && (
-                      <img src={item.imageUrl} alt="" className="w-full h-full object-cover" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-xs font-black text-slate-900 dark:text-white block truncate">
-                      {item.nameKm}
-                    </span>
-                    <span className="text-[10.5px] text-slate-500 dark:text-slate-400 block truncate">
-                      {item.mode.toUpperCase()} • {item.cardStyle}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    disabled={idx === 0}
-                    onClick={() => handleMoveTheme(idx, -1)}
-                    className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-30"
-                  >
-                    <ArrowUp className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={idx === customThemes.length - 1}
-                    onClick={() => handleMoveTheme(idx, 1)}
-                    className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-30"
-                  >
-                    <ArrowDown className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleEditTheme(item)}
-                    className="p-1.5 rounded-lg bg-blue-500/15 text-blue-500 hover:bg-blue-500/25"
-                  >
-                    <Edit2 className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteTheme(item.id)}
-                    className="p-1.5 rounded-lg bg-rose-500/15 text-rose-500 hover:bg-rose-500/25"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-
-            {customThemes.length === 0 && (
-              <div className="text-center py-6 text-xs text-slate-400">
-                មិនទាន់មានគម្រូ Background បន្ថែមនៅឡើយទេ — សូមបញ្ចូល Link រូបភាពខាងឆ្វេង!
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }
