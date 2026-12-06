@@ -1271,6 +1271,53 @@ export function BipaThemeAndFestivalRuntime() {
       color: #0f172a;
     }
 
+    /* Keep #bipa-active-single-view (Leave, Duty, Payment, Rice, Expense) strictly BELOW Header & ABOVE Bottom Dock */
+    #bipa-active-single-view.bipa-single-overlay-box {
+      top: calc(3.5rem + env(safe-area-inset-top) + 6px) !important;
+      bottom: calc(66px + env(safe-area-inset-bottom)) !important;
+      padding-top: 0.35rem !important;
+    }
+
+    @media (min-width: 640px) {
+      #bipa-active-single-view.bipa-single-overlay-box {
+        top: calc(4rem + env(safe-area-inset-top) + 6px) !important;
+      }
+    }
+
+    @media (min-width: 768px) {
+      #bipa-active-single-view.bipa-single-overlay-box {
+        bottom: 0 !important;
+      }
+    }
+
+    /* Mobile Safe Viewport Clipping so Attendance Map, About & Home NEVER slide behind Header */
+    @media (max-width: 767px) {
+      html:not([data-bipa-splash-open="true"]) body:has(header.fixed.top-0) div.min-h-screen.flex.flex-col:not(:has(#bipa-dashboard-scroll-container)) {
+        height: 100dvh !important;
+        min-height: 100dvh !important;
+        max-height: 100dvh !important;
+        overflow: hidden !important;
+      }
+
+      html:not([data-bipa-splash-open="true"]) body:has(header.fixed.top-0) div.min-h-screen.flex.flex-col > div.flex.flex-1 {
+        min-height: 0 !important;
+        overflow: hidden !important;
+      }
+
+      html:not([data-bipa-splash-open="true"]) body:has(header.fixed.top-0) div.min-h-screen.flex.flex-col main {
+        position: relative !important;
+        z-index: auto !important;
+        flex: 1 1 0% !important;
+        min-height: 0 !important;
+        height: auto !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
+        padding-top: 0.25rem !important;
+        padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)) !important;
+      }
+    }
+
     /* Mobile floating bottom navigation dock harmony (Dark & Light) */
     html.dark nav.md\\:hidden.fixed.bottom-0 > div,
     html.dark nav.md\\:hidden.fixed.bottom-0 {
@@ -1383,7 +1430,7 @@ export function BipaThemeAndFestivalRuntime() {
       color: ${effectiveMode === 'light' ? '#be123c' : '#fda4af'} !important;
     }
 
-    /* 2. News Grid Cards, About/Contact/Residence Content Cards & Dashboard Cards */
+    /* 2. News Grid Cards, About/Contact/Residence, Attendance, Leave, Duty & Dashboard Cards (Same Balanced Glass) */
     html.dark main .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span),
     html.dark main .bg-white\\/90,
     html.dark main .bg-white\\/95,
@@ -1394,7 +1441,15 @@ export function BipaThemeAndFestivalRuntime() {
     html.dark main .dark\\:bg-\\[\\#162033\\]\\/90,
     html.dark main .dark\\:bg-\\[\\#162033\\]\\/70,
     html.dark main .dark\\:bg-\\[\\#162033\\]\\/80,
+    html.dark main .dark\\:bg-\\[\\#1e293b\\]:not(button):not(input),
+    html.dark main .dark\\:bg-\\[\\#1e293b\\]\\/90,
     html.dark main .bg-card,
+    html.dark #bipa-active-single-view .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span):not(.rounded-full),
+    html.dark #bipa-active-single-view .bg-white\\/90,
+    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#162033\\],
+    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#162033\\]\\/90,
+    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#1e293b\\],
+    html.dark #bipa-active-single-view .bg-card,
     html.dark #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/55,
     html.dark #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/60,
     html.dark #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/70 {
@@ -1411,6 +1466,9 @@ export function BipaThemeAndFestivalRuntime() {
     html:not(.dark) main .bg-white\\/80,
     html:not(.dark) main .bg-white\\/70,
     html:not(.dark) main .bg-card,
+    html:not(.dark) #bipa-active-single-view .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span):not(.rounded-full),
+    html:not(.dark) #bipa-active-single-view .bg-white\\/90,
+    html:not(.dark) #bipa-active-single-view .bg-card,
     html:not(.dark) #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/55,
     html:not(.dark) #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/60,
     html:not(.dark) #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/70 {
@@ -1419,6 +1477,24 @@ export function BipaThemeAndFestivalRuntime() {
       backdrop-filter: blur(16px) saturate(155%) !important;
       border-color: rgba(255, 255, 255, 0.82) !important;
       box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.90) !important;
+    }
+
+    /* Subtle matching translucent inner boxes & inputs inside frosted cards (never harsh/bright) */
+    html.dark #bipa-active-single-view .bg-slate-50:not(.bg-blue-600),
+    html.dark #bipa-active-single-view .bg-slate-100:not(.bg-blue-600),
+    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#0f172a\\]:not(.bg-blue-600),
+    html.dark main .bg-slate-50:not(button):not(a),
+    html.dark main .dark\\:bg-\\[\\#0f172a\\]:not(button):not(a),
+    html.dark main input.dark\\:bg-\\[\\#1e293b\\] {
+      background-color: rgba(8, 18, 38, 0.28) !important;
+      border-color: rgba(255, 255, 255, 0.14) !important;
+    }
+
+    html:not(.dark) #bipa-active-single-view .bg-slate-50:not(.bg-blue-600),
+    html:not(.dark) #bipa-active-single-view .bg-slate-100:not(.bg-blue-600),
+    html:not(.dark) main .bg-slate-50:not(button):not(a) {
+      background-color: rgba(255, 255, 255, 0.45) !important;
+      border-color: rgba(148, 163, 184, 0.32) !important;
     }
 
     /* Inner media placeholders & image holders stay neat inside frosted news cards */
@@ -1451,6 +1527,9 @@ export function BipaThemeAndFestivalRuntime() {
     html.dark main .dark\\:bg-\\[\\#162033\\],
     html.dark main .dark\\:bg-\\[\\#162033\\]\\/90,
     html.dark main .dark\\:bg-\\[\\#162033\\]\\/70,
+    html.dark main .dark\\:bg-\\[\\#1e293b\\]:not(button):not(input),
+    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#162033\\],
+    html.dark #bipa-active-single-view .dark\\:bg-\\[\\#1e293b\\],
     html.dark #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/55 {
       background-color: rgba(15, 24, 46, 0.92) !important;
       border-color: rgba(51, 65, 85, 0.72) !important;
@@ -1459,6 +1538,7 @@ export function BipaThemeAndFestivalRuntime() {
     html:not(.dark) main .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span),
     html:not(.dark) main .bg-white\\/90,
     html:not(.dark) main .bg-white\\/70,
+    html:not(.dark) #bipa-active-single-view .bg-white:not(button):not(a):not(input):not(select):not(textarea):not(span):not(.rounded-full),
     html:not(.dark) #bipa-dashboard-scroll-container .bg-\\[\\#091e42\\]\\/55 {
       background-color: rgba(255, 255, 255, 0.96) !important;
       border-color: rgba(148, 163, 184, 0.35) !important;
