@@ -11,6 +11,7 @@ interface AuthContextValue {
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (email: string, password: string, fullName: string) => Promise<{ error: string | null }>;
   signInWithGoogle: () => Promise<void>;
+  signInWithGoogleIdToken: (idToken: string, nonce?: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: string | null }>;
   refreshProfile: () => Promise<void>;
@@ -116,17 +117,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: null };
   }, []);
 
-  // 🔴 មុខងារដែលបានកែសម្រួលសម្រាប់ Google Sign In
   const signInWithGoogle = useCallback(async () => {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { 
-        redirectTo: `${window.location.origin}/dashboard` 
+      options: {
+        redirectTo: `${window.location.origin}/dashboard`,
       },
     });
     if (error) {
       console.error('Error signing in with Google:', error.message);
     }
+  }, []);
+
+  const signInWithGoogleIdToken = useCallback(async (idToken: string, nonce?: string) => {
+    const { error } = await supabase.auth.signInWithIdToken({
+      provider: 'google',
+      token: idToken,
+      nonce,
+    });
+    return { error: error?.message || null };
   }, []);
 
   const signOut = useCallback(async () => {
@@ -154,9 +163,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      user, session, profile, loading,
-      signIn, signUp, signInWithGoogle, signOut, resetPassword,
-      refreshProfile, hasRole,
+      user,
+      session,
+      profile,
+      loading,
+      signIn,
+      signUp,
+      signInWithGoogle,
+      signInWithGoogleIdToken,
+      signOut,
+      resetPassword,
+      refreshProfile,
+      hasRole,
     }}>
       {children}
     </AuthContext.Provider>
