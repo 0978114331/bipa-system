@@ -1148,61 +1148,94 @@ export function BipaThemeAndFestivalRuntime() {
     setBgImgError(false);
   }, [normalizedBgUrl]);
 
-  // Apply theme mode, html background, font scaling & color-scheme
+  const baseBgColor =
+    effectiveMode === 'light'
+      ? selectedTheme.bgColor || '#f8fafc'
+      : selectedTheme.bgColor || '#091224';
+
+  // Apply theme mode, html/body background, theme-color meta, font scaling & color-scheme
   useEffect(() => {
     setTheme(effectiveMode);
     const html = document.documentElement;
-    html.style.backgroundColor =
-      effectiveMode === 'light'
-        ? selectedTheme.bgColor || '#f8fafc'
-        : selectedTheme.bgColor || '#091224';
+    html.style.backgroundColor = baseBgColor;
     html.style.colorScheme = effectiveMode;
     html.style.fontSize = `${Math.round(userPref.fontScale * 100)}%`;
     html.setAttribute('data-bipa-card-style', effectiveCardStyle);
-  }, [effectiveMode, effectiveCardStyle, selectedTheme.bgColor, userPref.fontScale, setTheme]);
+
+    document.body.style.backgroundColor = baseBgColor;
+    document.body.style.colorScheme = effectiveMode;
+
+    const themeMetas = document.querySelectorAll('meta[name="theme-color"]');
+    if (themeMetas.length > 0) {
+      themeMetas.forEach((meta) => meta.setAttribute('content', baseBgColor));
+    } else {
+      const meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      meta.content = baseBgColor;
+      document.head.appendChild(meta);
+    }
+  }, [effectiveMode, effectiveCardStyle, baseBgColor, userPref.fontScale, setTheme]);
 
   const bgIsPureWhite = !normalizedBgUrl && effectiveMode === 'light';
   const showBgImage = Boolean(normalizedBgUrl) && !bgImgError;
   const isGlass = effectiveCardStyle === 'glass';
 
-  // Mirror exact top-slice of active Background inside Header (zero blur, clean cut-off on scroll)
+  // Mirror exact top-slice of active Background inside Header (zero blur, seamless edge-to-edge on iOS & Android)
   useEffect(() => {
-    const baseBgColor =
-      effectiveMode === 'light'
-        ? selectedTheme.bgColor || '#f8fafc'
-        : selectedTheme.bgColor || '#091224';
     const overlayTint =
       effectiveMode === 'light'
         ? `rgba(255, 255, 255, ${
             showBgImage ? Math.min(0.65, selectedTheme.overlayOpacity ?? 0.18) : 0
           })`
         : `rgba(4, 12, 29, ${selectedTheme.overlayOpacity ?? 0.34})`;
-    const topVignette =
-      effectiveMode === 'light'
-        ? 'linear-gradient(180deg, rgba(248,250,252,0.45) 0%, rgba(248,250,252,0.10) 100%)'
-        : 'linear-gradient(180deg, rgba(6,13,28,0.45) 0%, rgba(6,13,28,0.12) 100%)';
 
-    const buildMaskHtml = () => `
-      <div style="position:absolute;top:0;left:0;width:100%;height:100vh;height:100dvh;background-color:${escapeHtmlAttr(
-        baseBgColor
-      )};">
-        ${
-          showBgImage
-            ? `<img src="${escapeHtmlAttr(
-                normalizedBgUrl
-              )}" alt="" style="width:100%;height:100%;object-fit:cover;object-position:center;display:block;" />`
-            : bgIsPureWhite
-            ? `<div style="width:100%;height:100%;background:linear-gradient(180deg,#ffffff 0%,#f8fafc 50%,#eef2f7 100%);"></div>`
-            : ''
-        }
-        <div style="position:absolute;inset:0;background-color:${overlayTint};"></div>
-        <div style="position:absolute;inset:0;background:${topVignette};"></div>
-      </div>
-    `;
+    const getViewportDims = () => {
+      const masterBg = document.getElementById('bipa-personal-master-bg');
+      const rect = masterBg?.getBoundingClientRect();
+      return {
+        w: rect && rect.width > 0 ? Math.round(rect.width) : window.innerWidth,
+        h: rect && rect.height > 0 ? Math.round(rect.height) : window.innerHeight
+      };
+    };
+
+    const buildMaskHtml = () => {
+      const { w, h } = getViewportDims();
+      return `
+        <div style="position:absolute;top:0;left:0;width:${w}px;height:${h}px;background-color:${escapeHtmlAttr(
+          baseBgColor
+        )};">
+          ${
+            showBgImage
+              ? `<img src="${escapeHtmlAttr(
+                  normalizedBgUrl
+                )}" alt="" draggable="false" style="width:100%;height:100%;object-fit:cover;object-position:center;display:block;" />`
+              : bgIsPureWhite
+              ? `<div style="width:100%;height:100%;background:linear-gradient(180deg,#ffffff 0%,#f8fafc 50%,#eef2f7 100%);"></div>`
+              : ''
+          }
+          <div style="position:absolute;inset:0;background-color:${overlayTint};"></div>
+        </div>
+      `;
+    };
 
     const syncHeaderBgMask = () => {
       const headerEl = document.querySelector('header.fixed.top-0') as HTMLElement | null;
       if (!headerEl) return;
+
+      headerEl.classList.remove(
+        'bg-[#091224]/95',
+        'backdrop-blur-md',
+        'border-b',
+        'border-slate-800/80',
+        'shadow-[0_4px_20px_rgba(4,12,29,0.45)]',
+        'transition-colors'
+      );
+      headerEl.style.setProperty('-webkit-backdrop-filter', 'none', 'important');
+      headerEl.style.setProperty('backdrop-filter', 'none', 'important');
+      headerEl.style.setProperty('background-color', baseBgColor, 'important');
+      headerEl.style.setProperty('background-image', 'none', 'important');
+      headerEl.style.setProperty('border-bottom', 'none', 'important');
+      headerEl.style.setProperty('box-shadow', 'none', 'important');
 
       let mask = document.getElementById('bipa-header-bg-mask') as HTMLDivElement | null;
       if (!mask || mask.parentElement !== headerEl) {
@@ -1210,9 +1243,18 @@ export function BipaThemeAndFestivalRuntime() {
         mask = document.createElement('div');
         mask.id = 'bipa-header-bg-mask';
         mask.style.cssText =
-          'position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1;';
+          'position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0;';
         headerEl.insertBefore(mask, headerEl.firstChild);
       }
+
+      Array.from(headerEl.children).forEach((child) => {
+        if (child !== mask) {
+          const el = child as HTMLElement;
+          el.style.position = 'relative';
+          el.style.zIndex = '2';
+        }
+      });
+
       mask.innerHTML = buildMaskHtml();
     };
 
@@ -1221,18 +1263,39 @@ export function BipaThemeAndFestivalRuntime() {
     const observer = new MutationObserver(() => {
       const headerEl = document.querySelector('header.fixed.top-0');
       const mask = document.getElementById('bipa-header-bg-mask');
-      if (headerEl && (!mask || mask.parentElement !== headerEl)) {
+      if (
+        headerEl &&
+        (!mask ||
+          mask.parentElement !== headerEl ||
+          headerEl.classList.contains('backdrop-blur-md'))
+      ) {
         syncHeaderBgMask();
       }
     });
     observer.observe(document.body, { childList: true, subtree: true });
 
+    const masterBgEl = document.getElementById('bipa-personal-master-bg');
+    let resizeObserver: ResizeObserver | null = null;
+    if (masterBgEl && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => syncHeaderBgMask());
+      resizeObserver.observe(masterBgEl);
+    }
+
+    const onResize = () => syncHeaderBgMask();
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
+
     return () => {
       observer.disconnect();
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
     };
   }, [
     effectiveMode,
-    selectedTheme.bgColor,
+    baseBgColor,
     selectedTheme.overlayOpacity,
     normalizedBgUrl,
     showBgImage,
@@ -1310,7 +1373,10 @@ export function BipaThemeAndFestivalRuntime() {
       pointer-events: none !important;
     }
 
-    html body,
+    html body {
+      background-color: ${baseBgColor} !important;
+    }
+
     html body #root,
     html body #root > div.min-h-screen,
     html body #root main,
@@ -1330,7 +1396,7 @@ export function BipaThemeAndFestivalRuntime() {
       z-index: auto !important;
     }
 
-    /* Zero-blur fixed Header backed by pixel-aligned #bipa-header-bg-mask (cleanly clips scrolling content below Header) */
+    /* Zero-blur seamless fixed Header backed by pixel-aligned #bipa-header-bg-mask (cleanly clips scrolling content below Header) */
     html body header.fixed.top-0 {
       --tw-backdrop-blur: initial !important;
       --tw-backdrop-brightness: initial !important;
@@ -1338,20 +1404,10 @@ export function BipaThemeAndFestivalRuntime() {
       --tw-backdrop-saturate: initial !important;
       -webkit-backdrop-filter: none !important;
       backdrop-filter: none !important;
-      background: transparent !important;
-      background-color: transparent !important;
+      background-color: ${baseBgColor} !important;
       background-image: none !important;
       border-bottom: none !important;
-      transform: translate3d(0, 0, 0);
-      will-change: transform;
-    }
-
-    html.dark body header.fixed.top-0 {
-      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.14) !important;
-    }
-
-    html:not(.dark) body header.fixed.top-0 {
-      box-shadow: 0 1px 0 rgba(15, 23, 42, 0.07), 0 4px 14px rgba(15, 23, 42, 0.05) !important;
+      box-shadow: none !important;
     }
 
     html.dark body header.fixed.top-0 .font-moul-kh {
@@ -1637,16 +1693,11 @@ export function BipaThemeAndFestivalRuntime() {
             id="bipa-personal-master-bg"
             style={{
               position: 'fixed',
-              top: 0,
-              left: 0,
+              inset: 0,
               width: '100%',
-              height: '100vh',
               zIndex: 0,
               pointerEvents: 'none',
-              backgroundColor:
-                effectiveMode === 'light'
-                  ? selectedTheme.bgColor || '#f8fafc'
-                  : selectedTheme.bgColor || '#091224'
+              backgroundColor: baseBgColor
             }}
             className="select-none overflow-hidden transition-colors duration-300 h-[100dvh]"
           >
